@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.0"
+VERSION = "3.1"
 MAP_FORMAT = 4           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2354,9 +2354,9 @@ PAGE = r"""<!DOCTYPE html>
 <link rel="icon" href="data:,">
 <style>
 :root{--bg:#eef1f3;--surface:#fbfcfc;--ink:#18222b;--soft:#5a6873;--line:#cbd3d9;--wire:#8d9ba6;--accent:#175fa8;
---up:#1c8f58;--down:#cf3329;--mute:#93a0aa;--warn:#c27608;--case:#26323c;--case-ink:#f1f5f7;--led-off:#5b6b78;--slot:#33424f;--block:#f2a52c;--hit:#ffd84d;color-scheme:light}
+--up:#1c8f58;--down:#cf3329;--mute:#93a0aa;--warn:#c27608;--case:#26323c;--case-ink:#f1f5f7;--led-off:#5b6b78;--slot:#33424f;--block:#f2a52c;--stp:#9a5f00;--hit:#ffd84d;color-scheme:light}
 :root[data-theme=dark]{--bg:#12181d;--surface:#1a2229;--ink:#e6ecf0;--soft:#97a6b1;--line:#303c46;--wire:#5d6d79;--accent:#74b3f0;
---up:#3fbf80;--down:#f0675d;--mute:#71808b;--warn:#e5a13b;--case:#2b3842;--case-ink:#eef3f6;--led-off:#5a6a76;--slot:#36454f;--block:#f2a52c;--hit:#8a6d00;color-scheme:dark}
+--up:#3fbf80;--down:#f0675d;--mute:#71808b;--warn:#e5a13b;--case:#2b3842;--case-ink:#eef3f6;--led-off:#5a6a76;--slot:#36454f;--block:#f2a52c;--stp:#f2b54c;--hit:#8a6d00;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{display:grid;grid-template:auto auto 1fr/1fr 380px;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
@@ -2438,7 +2438,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.0">MappaLAN</h1>
+ <h1 title="Versione 3.1">MappaLAN</h1>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
  <button id="bPick">Switch</button>
@@ -2457,7 +2457,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
   <button class="main" id="eSet">Configura la rete</button><button id="ePick" hidden>Scegli gli switch</button><button id="eDemo">Prova con una rete demo</button></div></div>
  <div id="tools"><button id="fit">Adatta</button><button id="zin" aria-label="Ingrandisci">+</button><button id="zout" aria-label="Riduci">−</button>
   <button id="tHost" aria-pressed="true">Host</button><button id="tTraf" aria-pressed="false">Traffico</button><button id="tidy" hidden>Riordina</button><button id="noDemo" hidden>Esci dalla demo</button></div>
- <div id="legend" hidden><span><i style="background:var(--up)"></i>collegata</span><span><i style="background:var(--led-off)"></i>libera</span><span><i style="background:var(--block)"></i>bloccata da STP</span></div>
+ <div id="legend" hidden><span><i style="background:var(--up)"></i>collegata</span><span><i style="background:var(--led-off)"></i>libera</span><span><i style="background:var(--block)"></i>bloccata da STP</span><span><i style="background:var(--block);width:20px;height:3px;vertical-align:middle"></i>cavo bloccato da STP</span></div>
 </main>
 <aside>
  <nav role="tablist"><button role="tab" data-t="det" aria-selected="true">Dettagli</button><button role="tab" data-t="list" aria-selected="false">Dispositivi</button><button role="tab" data-t="ev" aria-selected="false">Eventi</button></nav>
@@ -2554,7 +2554,8 @@ function parts(n){if(n._parts)return n._parts;const ps=physical(n),by=new Map(),
  else groups=[...by].sort((a,b)=>(a[0]==="")-(b[0]==="")||cmp(a[0],b[0])).map(([g,ports])=>({g,ports:ports.sort((a,b)=>cmp(a.sub,b.sub)||a.n-b.n)}));
  return n._parts={kind,groups,count:named.length}}
 const partName=(x,g)=>g===""?"Altre porte":(x.kind==="stack"?"Unità ":"Modulo ")+g;
-const partsText=x=>x.kind==="stack"?`stack di ${x.count}`:x.kind==="mod"?`${x.count} moduli`:"";
+const partsText=x=>{const g=x.groups.map(q=>q.g).filter(Boolean),u=new Set(g.map(q=>q.split("/")[0])).size,m=g.filter(q=>/[A-Z]$/.test(q)).length;
+ return !x.kind?"":x.kind==="stack"||g.some(q=>q.includes("/"))&&u>1?`stack di ${u}`+(x.kind==="mod"?`, ${m} moduli`:""):`${m||x.count} moduli`};
 /* disegno del frontale: un pannello per unità (in colonna) o per modulo (su due colonne) */
 function plate(n){if(n._plate&&n._plate.t===title(n))return n._plate;const x=parts(n),P=9,sub=[n.ip,partsText(x)].filter(Boolean).join(" · "),head=Math.max(150,tw(cut(title(n),30),1)+42,tw(sub)+24);
  const lw=x.kind?Math.max(...x.groups.map(g=>tw(g.g||"…",1)))+12:0,cols=x.kind==="mod"&&x.groups.length>2?2:1;
@@ -2583,10 +2584,25 @@ function tagsOf(n){return extra.filter(l=>l.a===n.id&&!blockedPort(n.id,l.ap)||l
   return{l,port,to:" → "+cut(title(o),32)+(far?" ("+far+")":""),st,mp}}).sort((x,y)=>cmp(x.port,y.port))}
 function rowY(p,l,id){const k=p.tags.findIndex(t=>t.l===l);if(k>=0)return p.cy+p.h/2+13+k*17;
  const i=l.a===id?l.ap:l.bp,j=p.b?p.b.rows.findIndex(q=>q.i===i||q.lag===i):-1;return j<0?p.cy:p.cy-p.h/2-p.b.h+10+(j+1)*16}
+/* cavi bloccati da Spanning Tree: linee gialle sotto agli switch, dalla porta bloccata allo switch dall'altra parte */
+function stpLines(){const out=[],from={},to={};for(const[id,p]of pos){const n=N.get(id);if(!p.b)continue;
+  for(const q of p.b.rows){const e=portOf(n,q.i)?.peer;if(!e||!e.id||!pos.has(e.id))continue;
+   out.push({a:id,b:e.id,port:q.port,far:pname(N.get(e.id),e.port),k:from[id]=(from[id]??-1)+1,j:to[e.id]=(to[e.id]??-1)+1})}}return out}
+const selfLoops=(n,b)=>b?b.rows.filter(q=>portOf(n,q.i)?.peer?.id===n.id).length:0;
+function drawStp(g,labels){const M=(x,y,t,anchor)=>labels.append(sv("text",{x,y,"font-size":11,"font-weight":600,"text-anchor":anchor||"start",fill:"var(--stp)",stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","data-stp-label":1},t));
+ const loops={};for(const l of stpLines()){const a=pos.get(l.a),b=pos.get(l.b),at={fill:"none",stroke:"var(--block)","stroke-width":2.6,"stroke-linecap":"round","data-stp":1};
+  const ya=a.cy+a.h/2;
+  if(l.a===l.b){const i=loops[l.a]=(loops[l.a]??-1)+1,x=a.x+22+i*9,w=a.w*.5-i*18,d=16+i*13;g.append(sv("path",{...at,d:`M${x} ${ya-2}v${d-6}q0 8 8 8h${w-16}q8 0 8 -8v${-(d-6)}`}));M(x+w+6,ya+d+2,l.port+" ↔ "+(l.far||"?"));continue}
+  /* parte da sotto lo switch; arriva da sotto se la destinazione sta piu' in alto, da sopra se sta piu' in basso */
+  const step=a.b.rows.length>1?Math.min(58,(a.w-40)/a.b.rows.length):0,x1=a.x+a.w*(step?.12:.5)+l.k*Math.max(step,12),down=b.cy-b.h/2>ya+30,x2=b.x+Math.min(b.w-16,b.w*.62+l.j*22),yb=down?b.cy-b.h/2:b.cy+b.h/2;
+  if(down){const c=Math.max(46,Math.min(170,Math.abs(yb-ya)*.45+Math.abs(x2-x1)*.12));g.append(sv("path",{...at,d:`M${x1} ${ya-2}C${x1} ${ya+c} ${x2} ${yb-c} ${x2} ${yb+2}`}))}
+  else{ /* la destinazione sta piu' in alto: esce da sotto, gira di lato e risale dietro agli switch */
+   const s=x2<x1-60?-1:1,x3=x1+s*52,c=Math.max(60,(ya-yb)*.45);g.append(sv("path",{...at,d:`M${x1} ${ya-2}v8a26 20 0 0 ${s>0?0:1} ${s*52} 0C${x3} ${ya+6-c} ${x2} ${yb+c} ${x2} ${yb-2}`}))}
+  const lift=l.k%2?13:0;M(x1+6,ya+14+(step&&step<50?lift:0),l.port);if(l.far)M(x2+6,down?yb-7-(b.up||0):yb+14,l.far)}}
 function size(n){
- if(isBox(n)){const q=plate(n),b=balloon(n);const tags=tagsOf(n),tx=tags.map(t=>tw(t.port+t.to+(t.st?" · "+t.st:""),1)*.93+20);return{w:Math.max(q.w,b?b.w:0,...tx),h:q.h,up:b?b.h+1:0,b,tags,dn:tags.length?tags.length*17+8:0}}
+ if(isBox(n)){const q=plate(n),b=balloon(n);const tags=tagsOf(n),tx=tags.map(t=>tw(t.port+t.to+(t.st?" · "+t.st:""),1)*.93+20);return{w:Math.max(q.w,b?b.w:0,...tx),h:q.h,up:b?b.h+1:0,b,tags,dn:(tags.length?tags.length*17+8:0)+(b?Math.max(18,selfLoops(n,b)*13+16):0)}}
  return{w:30+tw(cut(title(n),34),n.type!=="host")+(n.ip&&n.ip!==title(n)?tw(n.ip)+10:0)+(guessText(n)?tw(guessText(n))+12:0),h:showTraffic?36:24}}
-const GAP=170,RAIL=26;
+const GAP=190,RAIL=26;
 function layout(){
  N=new Map(S.nodes.map(n=>[n.id,n]));N.delete("?");
  const adj=new Map();S.nodes.forEach(n=>adj.set(n.id,[]));
@@ -2627,7 +2643,7 @@ const ICON={host:"M2 3h12v8H2zM6 13h4",printer:"M4 6V2h8v4M2 6h12v6H2zM5 10h6v4H
 function traf(l,from){const e=[[l.a,l.ap],[l.b,l.bp]];if(from===l.b)e.reverse();for(const[i,p]of e){if(p==null)continue;const t=S.traffic[i+"|"+p];if(t)return{t:from&&i!==from?[t[1],t[0]]:t,p:portOf(N.get(i),p)}}}
 function wireStyle(l,down,from){const o={c:down?"var(--down)":"var(--wire)",w:1.4};if(showTraffic&&l.via){const t=traf(l,from);if(t){const m=Math.max(t.t[0],t.t[1]),u=t.p?.speed?m/t.p.speed:0;o.w=m<1e6?1.4:m<1e7?2.2:m<1e8?3.4:5;if(!down)o.c=u>.8?"var(--down)":u>.5?"var(--warn)":m>=1e6?"var(--accent)":"var(--wire)";o.t=t}}return o}
 function draw(){
- const g=$("#view"),focus=document.activeElement?.closest?.("[data-id]")?.dataset.id;g.replaceChildren();const W=sv("g"),L=sv("g"),X=sv("g"),T=sv("g",{"pointer-events":"none"});g.append(W,X,L,T);
+ const g=$("#view"),focus=document.activeElement?.closest?.("[data-id]")?.dataset.id;g.replaceChildren();const W=sv("g"),L=sv("g"),X=sv("g"),T=sv("g",{"pointer-events":"none"});const Y=sv("g"),YL=sv("g",{"pointer-events":"none"});g.append(Y,W,X,L,T,YL);drawStp(Y,YL);
  const hs=new Set(hits);
  for(const[id,p]of pos){const pr=parent.get(id);if(pr&&pos.has(pr.id)){const q=pos.get(pr.id),x1=q.x+q.w,x2=p.x,rx=x1+RAIL,s=wireStyle(pr.l,st(id)==="down",pr.id);
    W.append(sv("path",{d:`M${x1} ${q.cy}H${rx}V${p.cy}H${x2}`,fill:"none",stroke:s.c,"stroke-width":s.w,"stroke-dasharray":pr.l.approx?"3 4":null,"stroke-linejoin":"round"}));
@@ -2641,7 +2657,7 @@ function draw(){
   const ya=rowY(a,l,l.a),yb=rowY(b,l,l.b);
   X.append(sv("path",{d:`M${a.x} ${ya}C${a.x-bow} ${ya} ${b.x-bow} ${yb} ${b.x} ${yb}`,fill:"none",stroke:"var(--warn)","stroke-width":s.w,"stroke-dasharray":"7 4","data-extra":1}));
   for(const[x,y]of[[a.x,ya],[b.x,yb]])T.append(sv("circle",{cx:x,cy:y,r:3.5,fill:"var(--warn)"}))}
- let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of pos.values()){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x+p.w);y0=Math.min(y0,p.cy-p.h/2-(p.up||0));y1=Math.max(y1,p.cy+p.h/2+(p.dn||0))}
+ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of pos.values()){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x+p.w+(p.b?40:0));y0=Math.min(y0,p.cy-p.h/2-(p.up||0));y1=Math.max(y1,p.cy+p.h/2+(p.dn||0)+(p.b?30:0))}
  bounds=pos.size?{x:x0,y:y0,w:x1-x0,h:y1-y0}:null;move();
  if(focus)$$("#view [data-id]").find(e=>e.dataset.id===focus)?.focus({preventScroll:true});
 }
