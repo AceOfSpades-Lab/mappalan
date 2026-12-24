@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.2"
+VERSION = "3.3"
 MAP_FORMAT = 4           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2438,7 +2438,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.2">MappaLAN</h1>
+ <h1 title="Versione 3.3">MappaLAN</h1>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
  <button id="bPick">Switch</button>
@@ -2592,20 +2592,48 @@ function stpLines(){const out=[],from={},to={};for(const[id,p]of pos){const n=N.
  const turn=l=>{const a=pos.get(l.a),b=pos.get(l.b);return b.cy-b.h/2>a.cy+a.h/2+30?1:b.x>a.x+a.w?2:0};
  for(const id in from){const own=out.filter(l=>l.a===id&&l.b!==id);own.sort((u,v)=>turn(u)-turn(v)||u.k-v.k).forEach((l,i)=>l.k=i)}return out}
 const selfLoops=(n,b)=>b?b.rows.filter(q=>portOf(n,q.i)?.peer?.id===n.id).length:0;
-function drawStp(g,labels){const M=(x,y,t,anchor)=>labels.append(sv("text",{x,y,"font-size":11,"font-weight":600,"text-anchor":anchor||"start",fill:"var(--stp)",stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","data-stp-label":1},t));
- const loops={};for(const l of stpLines()){const a=pos.get(l.a),b=pos.get(l.b),at={fill:"none",stroke:"var(--block)","stroke-width":2.6,"stroke-linecap":"round","data-stp":1};
-  const ya=a.cy+a.h/2;
-  if(l.a===l.b){const i=loops[l.a]=(loops[l.a]??-1)+1,x=a.x+22+i*9,w=a.w*.5-i*18,d=16+i*13;g.append(sv("path",{...at,d:`M${x} ${ya-2}v${d-6}q0 8 8 8h${w-16}q8 0 8 -8v${-(d-6)}`}));M(x+w+6,ya+d+2,l.port+" ↔ "+(l.far||"?"));continue}
-  /* parte da sotto lo switch; arriva da sotto se la destinazione sta piu' in alto, da sopra se sta piu' in basso */
-  const step=a.b.rows.length>1?Math.min(58,(a.w-40)/a.b.rows.length):0,x1=a.x+a.w*(step?.12:.5)+l.k*Math.max(step,12),down=b.cy-b.h/2>ya+30,x2=b.x+Math.min(b.w-16,b.w*.62+l.j*22),yb=down?b.cy-b.h/2:b.cy+b.h/2;
-  if(down){const c=Math.max(46,Math.min(170,Math.abs(yb-ya)*.45+Math.abs(x2-x1)*.12));g.append(sv("path",{...at,d:`M${x1} ${ya-2}C${x1} ${ya+c} ${x2} ${yb-c} ${x2} ${yb+2}`}))}
-  else{const top=a.cy-a.h/2-(a.up||0);
-   if(yb>top-50&&Math.abs(x2-x1)>a.w*.6){ /* piu' o meno alla stessa altezza: un arco sotto a entrambi */
-    const d=Math.max(ya,yb)+62+l.k*12;g.append(sv("path",{...at,d:`M${x1} ${ya-2}C${x1} ${d} ${x2} ${d} ${x2} ${yb-2}`}))}
-   else{ /* piu' in alto: esce da sotto, gira all'esterno dello switch di partenza e poi sale; mai dietro a se stesso */
-    const right=x2>a.x+a.w,x3=right?a.x+a.w+44+l.k*9:a.x-20-l.k*9,e=22+l.k*6,rr=14,s=right?1:-1,c=Math.max(50,(top-yb)*.5);
-    g.append(sv("path",{...at,d:`M${x1} ${ya-2}V${ya+e-rr}q0 ${rr} ${s*rr} ${rr}H${x3-s*rr}q${s*rr} 0 ${s*rr} ${-rr}V${top-4}C${x3} ${top-c} ${x2} ${yb+c} ${x2} ${yb-2}`}))}}
-  const lift=l.k%2?13:0;M(x1+6,ya+14+(step&&step<50?lift:0),l.port);if(l.far)M(x2+6,down?yb-7-(b.up||0):yb+14,l.far)}}
+/* ---- percorso dei cavi bloccati: solo nei corridoi liberi, mai dietro a uno switch, a un fumetto o a un gruppo di host ---- */
+const CLEAR=6;let routeKey="",routeMemo=[];
+function obstacles(){const R=[];for(const[id,p]of pos){const n=N.get(id);if(isBox(n)||n.type!=="host"||(kids.get(id)||[]).length)R.push([p.x-2,p.cy-p.h/2-(p.up||0),p.x+p.w+(isBox(n)?10:20),p.cy+p.h/2+(selfLoops(n,p.b)?p.dn-4:0)])}
+ for(const[id,l]of kids){let run=null;for(const k of l){const p=pos.get(k),n=N.get(k),leaf=p&&!isBox(n)&&n.type==="host"&&!(kids.get(k)||[]).length;
+   if(!leaf){run=null;continue}const t=p.cy-p.h/2,b=p.cy+p.h/2;if(run&&Math.abs(run[0]-(p.x-4))<2&&t-run[3]<14&&t>=run[1]){run[2]=Math.max(run[2],p.x+p.w+8);run[3]=b}else R.push(run=[p.x-4,t,p.x+p.w+8,b])}}
+ return R}
+function findRoutes(){const lines=stpLines().filter(l=>l.a!==l.b),key=JSON.stringify([[...pos].map(([k,p])=>[k,p.x|0,p.cy|0,p.w|0,p.h,p.up|0]),lines]);if(key===routeKey)return routeMemo;
+ const R=obstacles(),plan=lines.map(l=>{const a=pos.get(l.a),b=pos.get(l.b),n=a.b.rows.length,step=n>1?Math.min(58,(a.w-40)/n):0,x1=Math.round(a.x+a.w*(step?.12:.5)+l.k*Math.max(step,12)),x2=Math.round(b.x+Math.max(14,Math.min(b.w-16,b.w*.62-l.j*24))),ya=a.cy+a.h/2,j=8*(l.j%2);
+   return{l,x1,x2,ya,s:[x1,Math.round(ya+13+l.k%3*7)],goals:[[x2,Math.round(b.cy-b.h/2-(b.up||0)-11-j),b.cy-b.h/2-(b.up||0)],[x2,Math.round(b.cy+b.h/2+11+j),b.cy+b.h/2]]}});
+ if(!plan.length){routeKey=key;return routeMemo=[]}
+ const X=new Set,Y=new Set;let x0=1e9,x9=-1e9,y0=1e9,y9=-1e9;
+ for(const[a,b,c,d]of R){for(const o of[7,15,23]){X.add(Math.round(a-o));X.add(Math.round(c+o));Y.add(Math.round(b-o));Y.add(Math.round(d+o))}x0=Math.min(x0,a);x9=Math.max(x9,c);y0=Math.min(y0,b);y9=Math.max(y9,d)}
+ for(const p of plan){X.add(p.x1);X.add(p.x2);Y.add(p.s[1]);p.goals.forEach(g=>Y.add(g[1]))}
+ const xs=[...X].sort((a,b)=>a-b),ys=[...Y].sort((a,b)=>a-b),W=xs.length,H=ys.length,ix=new Map(xs.map((v,i)=>[v,i])),iy=new Map(ys.map((v,i)=>[v,i]));
+ /* tratti vietati: h = da (i,j) a (i+1,j), v = da (i,j) a (i,j+1) */
+ const h=new Uint8Array(W*H),v=new Uint8Array(W*H),low=(A,t)=>{let a=0,b=A.length;while(a<b){const m=a+b>>1;A[m]<=t?a=m+1:b=m}return a};
+ for(const[a,b,c,d]of R){const xa=a-CLEAR,ya=b-CLEAR,xb=c+CLEAR,yb=d+CLEAR,i0=low(xs,xa),i1=low(xs,xb-.01),j0=low(ys,ya),j1=low(ys,yb-.01);
+  for(let j=j0;j<j1;j++)for(let i=Math.max(0,i0-1);i<i1;i++)h[j*W+i]=1;for(let j=Math.max(0,j0-1);j<j1;j++)for(let i=i0;i<i1;i++)v[j*W+i]=1}
+ /* vicino ai bordi si passa solo se serve */
+ const nh=new Uint8Array(W*H),nv=new Uint8Array(W*H);for(const[a,b,c,d]of R){const i0=low(xs,a-13),i1=low(xs,c+12.99),j0=low(ys,b-13),j1=low(ys,d+12.99);for(let j=j0;j<j1;j++)for(let i=Math.max(0,i0-1);i<i1;i++)nh[j*W+i]=1;for(let j=Math.max(0,j0-1);j<j1;j++)for(let i=i0;i<i1;i++)nv[j*W+i]=1}
+ const uh=new Uint8Array(W*H),uv=new Uint8Array(W*H),dist=new Float64Array(W*H*2),from=new Int32Array(W*H*2);
+ const search=p=>{dist.fill(Infinity);from.fill(-1);const heap=[],push=(c,n)=>{let i=heap.length;heap.push([c,n]);while(i){const q=i-1>>1;if(heap[q][0]<=heap[i][0])break;[heap[q],heap[i]]=[heap[i],heap[q]];i=q}},pop=()=>{const t=heap[0],e=heap.pop();if(heap.length){heap[0]=e;let i=0;for(;;){let m=i,a=2*i+1;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(a+1<heap.length&&heap[a+1][0]<heap[m][0])m=a+1;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return t};
+  const at=(x,y)=>iy.get(y)*W+ix.get(x),st=at(...p.s)*2+1,goal=new Map(p.goals.map(g=>[at(g[0],g[1]),g]));dist[st]=0;push(0,st);
+  while(heap.length){const[c,n]=pop();if(c>dist[n])continue;const cell=n>>1,dir=n&1,i=cell%W,j=cell/W|0;
+   if(goal.has(cell)&&dir===1){const path=[];for(let q=n;q>=0;q=from[q])path.push(q>>1);return{cells:path.reverse(),g:goal.get(cell)}}
+   const go=(cell2,d2,len,used,cross,near)=>{const m=cell2*2+d2,k=c+len*((used?4:1)+(near?.6:0))+(used?40:0)+cross*12+(d2!==dir?45:0);if(k<dist[m]){dist[m]=k;from[m]=n;push(k,m)}};
+   if(goal.has(cell)&&dir===0){const m=cell*2+1;if(c+45<dist[m]){dist[m]=c+45;from[m]=n;push(c+45,m)}}
+   if(i+1<W&&!h[cell])go(cell+1,0,xs[i+1]-xs[i],uh[cell],uv[cell],nh[cell]);if(i&&!h[cell-1])go(cell-1,0,xs[i]-xs[i-1],uh[cell-1],uv[cell],nh[cell-1]);
+   if(j+1<H&&!v[cell])go(cell+W,1,ys[j+1]-ys[j],uv[cell],uh[cell],nv[cell]);if(j&&!v[cell-W])go(cell-W,1,ys[j]-ys[j-1],uv[cell-W],uh[cell],nv[cell-W])}
+  return null};
+ routeMemo=plan.map(p=>({p,far:Math.abs(p.x1-p.x2)+Math.abs(p.ya-p.goals[0][1])})).sort((a,b)=>a.far-b.far).map(({p})=>{const f=search(p);if(!f)return{l:p.l,x1:p.x1,ya:p.ya,pts:null};
+  for(let k=1;k<f.cells.length;k++){const a=Math.min(f.cells[k-1],f.cells[k]),b=Math.max(f.cells[k-1],f.cells[k]);if(b-a===1)uh[a]=1;else if(b-a===W)uv[a]=1}
+  const pts=[[p.x1,p.ya-2],...f.cells.map(c=>[xs[c%W],ys[c/W|0]]),[f.g[0],f.g[2]+(f.g[1]<f.g[2]?2:-2)]].filter((q,k,A)=>!k||q[0]!==A[k-1][0]||q[1]!==A[k-1][1]);
+  return{l:p.l,x1:p.x1,ya:p.ya,end:f.g,pts:pts.filter((q,k,A)=>!k||k===A.length-1||!(A[k-1][0]===q[0]&&q[0]===A[k+1][0]||A[k-1][1]===q[1]&&q[1]===A[k+1][1]))}});
+ routeKey=key;return routeMemo}
+function roundPath(P){let d=`M${P[0][0]} ${P[0][1]}`;for(let k=1;k<P.length-1;k++){const[a,b,c]=[P[k-1],P[k],P[k+1]],l1=Math.hypot(b[0]-a[0],b[1]-a[1]),l2=Math.hypot(c[0]-b[0],c[1]-b[1]),q=Math.min(10,l1/2,l2/2);
+  d+=`L${b[0]-(b[0]-a[0])/l1*q} ${b[1]-(b[1]-a[1])/l1*q}Q${b[0]} ${b[1]} ${b[0]+(c[0]-b[0])/l2*q} ${b[1]+(c[1]-b[1])/l2*q}`}const e=P[P.length-1];return d+`L${e[0]} ${e[1]}`}
+function drawStp(g,labels){const M=(x,y,t)=>labels.append(sv("text",{x,y,"font-size":11,"font-weight":600,fill:"var(--stp)",stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","data-stp-label":1},t));
+ const at={fill:"none",stroke:"var(--block)","stroke-width":2.6,"stroke-linecap":"round","data-stp":1},loops={};
+ for(const l of stpLines())if(l.a===l.b){const a=pos.get(l.a),ya=a.cy+a.h/2,i=loops[l.a]=(loops[l.a]??-1)+1,x=a.x+22+i*9,w=a.w*.5-i*18,d=16+i*13;g.append(sv("path",{...at,"data-self":1,d:`M${x} ${ya-2}v${d-6}q0 8 8 8h${w-16}q8 0 8 -8v${-(d-6)}`}));M(x+w+6,ya+d+2,l.port+" ↔ "+(l.far||"?"))}
+ if(dragging)return;                       /* durante il trascinamento i percorsi si ricalcolano al rilascio */
+ for(const q of findRoutes()){if(!q.pts)continue;g.append(sv("path",{...at,d:roundPath(q.pts),"data-from":q.l.a,"data-to":q.l.b}));M(q.x1+5,q.ya+12,q.l.port);if(q.l.far)M(q.end[0]+5,q.end[1]<q.end[2]?q.end[2]-4:q.end[2]+12,q.l.far)}}
 function size(n){
  if(isBox(n)){const q=plate(n),b=balloon(n);const tags=tagsOf(n),tx=tags.map(t=>tw(t.port+t.to+(t.st?" · "+t.st:""),1)*.93+20);return{w:Math.max(q.w,b?b.w:0,...tx),h:q.h,up:b?b.h+1:0,b,tags,dn:(tags.length?tags.length*17+8:0)+(b?Math.max(24+b.rows.length*6,selfLoops(n,b)*13+16):0)}}
  return{w:30+tw(cut(title(n),34),n.type!=="host")+(n.ip&&n.ip!==title(n)?tw(n.ip)+10:0)+(guessText(n)?tw(guessText(n))+12:0),h:showTraffic?36:24}}
@@ -2635,10 +2663,10 @@ function layout(){
  const memo=new Map();function hostOnly(id){if(memo.has(id))return memo.get(id);const n=N.get(id);const r=(leaf(id)||["host","printer","phone","ap","hub"].includes(n.type))&&(kids.get(id)||[]).every(hostOnly);memo.set(id,r);return r}
  layout.vis=vis;layout.host=hostOnly;let y=0;
  const place=(id,x)=>{const s=size(N.get(id)),ks=vis(id),top=y+(s.up||0);let cy;
-  if(!ks.length){y=top;cy=y+s.h/2;y+=s.h+(s.dn||0)+(s.h>30?14:2)}
+  if(!ks.length){y=top;cy=y+s.h/2;y+=s.h+(s.dn||0)+(s.h>30?26:2)}
   else{ks.forEach(k=>place(k,x+s.w+GAP));const a=pos.get(ks[0]),b=pos.get(ks[ks.length-1]);cy=(a.cy+b.cy)/2;
    if(cy-s.h/2<top){const d=top-(cy-s.h/2);ks.forEach(k=>shift(k,0,d));y+=d;cy+=d}
-   y=Math.max(y,cy+s.h/2+(s.dn||0)+10)+(s.h>30?8:4)}
+   y=Math.max(y,cy+s.h/2+(s.dn||0)+10)+(s.h>30?18:4)}
   pos.set(id,{x,cy,...s})};
  roots.forEach(r=>{place(r,0);y+=24});
  for(const r of roots)walk(r,0,0);
@@ -2666,7 +2694,7 @@ function draw(){
   X.append(sv("path",{d:`M${a.x} ${ya}C${a.x-bow} ${ya} ${b.x-bow} ${yb} ${b.x} ${yb}`,fill:"none",stroke:"var(--warn)","stroke-width":s.w,"stroke-dasharray":"7 4","data-extra":1}));
   for(const[x,y]of[[a.x,ya],[b.x,yb]])T.append(sv("circle",{cx:x,cy:y,r:3.5,fill:"var(--warn)"}))}
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of pos.values()){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x+p.w+(p.b?40:0));y0=Math.min(y0,p.cy-p.h/2-(p.up||0));y1=Math.max(y1,p.cy+p.h/2+(p.dn||0)+(p.b?30:0))}
- bounds=pos.size?{x:x0,y:y0,w:x1-x0,h:y1-y0}:null;move();
+ const m=$('#view [data-stp]')?32:0;bounds=pos.size?{x:x0-m,y:y0-m,w:x1-x0+2*m,h:y1-y0+2*m}:null;move();
  if(focus)$$("#view [data-id]").find(e=>e.dataset.id===focus)?.focus({preventScroll:true});
 }
 function nodeG(id,p,hit){
