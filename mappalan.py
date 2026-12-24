@@ -11,7 +11,7 @@ Uso:
 
 Richiede solo Python 3.8 o successivo. Usa il programma soltanto su reti che amministri.
 """
-import argparse, base64, collections, csv, hmac, io, ipaddress, json, os, platform, random
+import argparse, base64, collections, copy, csv, hmac, io, ipaddress, json, os, platform, random
 import http.client, re, smtplib, socket, ssl, struct, subprocess, sys, threading, time, uuid, webbrowser, zlib
 from concurrent.futures import ThreadPoolExecutor
 from email.message import EmailMessage
@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.3"
+VERSION = "3.4"
 MAP_FORMAT = 4           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -659,11 +659,13 @@ def merge_devices(devs):
     return out
 
 
-def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, others=None):
+def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, others=None, skip=(), doubts=None):
     """
     devs   dispositivi SNMP raccolti     arp    {ip: mac}
     alive  ip che rispondono             names  {ip: nome}
     others {mac: scheda} degli switch trovati ma non selezionati, solo per dare loro un nome
+    skip   MAC che una seconda lettura ha smentito come "in mezzo" fra due switch
+    doubts se e' una lista, vi si aggiungono i casi da confermare con una seconda lettura
     Restituisce (nodi, collegamenti). I collegamenti derivano soltanto dalla tabella switch / MAC / porta.
     """
     devs = merge_devices(devs)
@@ -779,7 +781,7 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
         return dev[x]["logical"][i] if i in dev[x]["logical"] else i
 
     # --- 3. albero degli switch: B sta sotto lo switch piu' vicino fra quelli che lo vedono "verso il basso"
-    seg, tree = Groups(), Groups()
+    seg, tree, cables = Groups(), Groups(), []
     for b in sorted(sw, key=lambda x: (len(above[x]), x)):
         if not above[b]:
             continue
@@ -789,6 +791,8 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
         tree.join(a, b)
         there = ("p", b, up[b]) if up[b] is not None else ("x", b, a, seen[a][b])
         seg.join(("p", a, seen[a][b]), there)
+        if there[0] == "p":
+            cables.append((a, seen[a][b], b, up[b]))
 
     # Piu' switch in cima: fra loro c'e' solo qualcosa che non stiamo leggendo (uno switch non scelto o non gestito),
     # quindi si incontrano dalla porta che porta verso la radice. Vale solo se
@@ -830,14 +834,44 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
     # Dispositivi visti su una porta che porta a un altro switch, ma che quello switch non ha sotto di se': stanno in
     # mezzo, quindi fra i due c'e' un apparato che non leggiamo. Lo si afferma solo con una prova: quello
     # switch li vede verso l'alto (le voci mancanti possono essere semplicemente scadute).
+    # Non fanno testo gli apparati che si spostano (veicoli, terminali e telefoni in Wi-Fi): gli switch li ricordano
+    # in posti diversi, e per un po' sembrano stare in mezzo. Si riconoscono perche' risultano in piu' punti insieme.
+    spots = collections.defaultdict(set)
+    for m, cand in where.items():
+        spots[m] = {(a, p) for a, p, _ in cand if (a, p) not in trunk}
+    for a, p, b, q in cables:
+        for m in sw[a]["fdb"].keys() & sw[b]["fdb"].keys():
+            if m in where:
+                to_b, to_a = sw[a]["fdb"][m][0] == p, sw[b]["fdb"][m][0] == q
+                if to_b == to_a:                  # ognuno indica l'altro, oppure nessuno dei due
+                    spots[m].add((a, p, b, q, to_b))
+                    if not to_b:
+                        spots[m].add((b, q))
+    moving = {m for m, x in spots.items() if len(x) > 1}
+    kind, total = collections.Counter(m[:8] for m in moving), collections.Counter(m[:8] for m in where)
+    mobile = {k for k, n in kind.items() if n >= 3 and n >= 0.2 * total[k]}      # stesso modello: si muovono anche gli altri
+    # vale anche per la VLAN: se e' popolata da apparati mobili, chi ci sta dentro non e' una prova affidabile
+    vl_all, vl_mov = collections.Counter(), collections.Counter()
+    for m, cand in where.items():
+        for a, _, v in cand:
+            if v is not None:
+                vl_all[a, v] += 1
+                vl_mov[a, v] += m in moving
+    busy = {k for k, n in vl_mov.items() if n >= 5 and n >= 0.2 * vl_all[k]}
+    drift = {m for m, cand in where.items() if any((a, v) in busy for a, _, v in cand)}
     between = collections.defaultdict(list)
     for nid, (a, p, v) in late:
-        if p != up[a]:
+        if p != up[a] and (nodes[nid]["type"] == "switch" or not any(
+                m in moving or m in drift or m in skip or m[:8] in mobile for m in nodes[nid]["macs"])):
             between[a, p].append(nid)
     for (a, p), ids in between.items():
         kids = [e for e in list(seg.p) if e[0] == "p" and e[1] != a and seg.find(e) == seg.find(("p", a, p))]
         sure = [i for i in ids if any(sw[b]["fdb"].get(m, (None,))[0] == q for _, b, q in kids for m in nodes[i]["macs"])]
-        if any(nodes[i]["type"] == "switch" for i in ids) or len(sure) >= 2:
+        known = any(nodes[i]["type"] == "switch" for i in ids)
+        if known or len(sure) >= 2:
+            if doubts is not None and not known:
+                doubts.append(dict(ends=[(sw[a]["ip"], p)] + [(sw[b]["ip"], q) for _, b, q in kids],
+                                   macs={m for i in ids for m in nodes[i]["macs"]}))
             for i in ids:
                 seg.join(("p", a, p), ("h", i, a, p))
                 vlan_of.setdefault(i, next(v for n, (_, _, v) in late if n == i))
@@ -1682,7 +1716,11 @@ class App:
         inside = set(ips)
         named = sorted(i for i, m in arp.items() if m in macs and i in inside)
         names = dict(zip(named, self._each(epoch, net.name, named, "Nomi", 80, 90)))
-        nodes, links = build_topology(devs, arp, alive, names, me, mymac, others)
+        doubts = []
+        nodes, links = build_topology(copy.deepcopy(devs), arp, alive, names, me, mymac, others, doubts=doubts)
+        if doubts:
+            skip = self._confirm(epoch, net, doubts, dict(hits))
+            nodes, links = build_topology(copy.deepcopy(devs), arp, alive, names, me, mymac, others, skip)
 
         def look(ip):
             try:
@@ -1715,6 +1753,31 @@ class App:
                 sum(d["switch"] for d in devs), sum(len(d["fdb"]) for d in devs),
                 sum(n["type"] != "hub" for n in nodes.values())))
             self.bump()
+
+    def _confirm(self, epoch, net, doubts, comm):
+        """Seconda lettura degli switch fra cui sembra esserci un apparato non gestito: restituisce i MAC smentiti."""
+        wait = 0 if self.demo else 20
+        for k in range(wait):
+            if self.cancel or epoch != self.epoch:
+                raise Cancelled
+            self.scan.update(msg="Verifico %d possibili switch non gestiti (%d s)" % (len(doubts), wait - k), pct=90)
+            time.sleep(1)
+
+        def again(ip):
+            try:
+                return ip, collect(net, ip, comm[ip])["fdb"] if ip in comm else None
+            except Exception:
+                return ip, None
+        ips = sorted({ip for x in doubts for ip, _ in x["ends"]})
+        new = dict(self._each(epoch, again, ips, "Verifica switch non gestiti", 90, 90))
+        wrong = set()
+        for x in doubts:
+            (top, p), below = x["ends"][0], x["ends"][1:]
+            for m in x["macs"]:
+                a = (new.get(top) or {}).get(m)
+                if not a or a[0] != p or not any((new.get(ip) or {}).get(m, (None,))[0] == q for ip, q in below):
+                    wrong.add(m)                      # si e' spostato, o la conferma non c'e': nel dubbio non si disegna
+        return wrong
 
     def mac_table(self):
         """La tabella da cui nasce la mappa: una riga per ogni MAC visto da ogni switch scelto."""
@@ -2438,7 +2501,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.3">MappaLAN</h1>
+ <h1 title="Versione 3.4">MappaLAN</h1>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
  <button id="bPick">Switch</button>
