@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.1"
+VERSION = "3.2"
 MAP_FORMAT = 4           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2438,7 +2438,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.1">MappaLAN</h1>
+ <h1 title="Versione 3.2">MappaLAN</h1>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
  <button id="bPick">Switch</button>
@@ -2587,7 +2587,10 @@ function rowY(p,l,id){const k=p.tags.findIndex(t=>t.l===l);if(k>=0)return p.cy+p
 /* cavi bloccati da Spanning Tree: linee gialle sotto agli switch, dalla porta bloccata allo switch dall'altra parte */
 function stpLines(){const out=[],from={},to={};for(const[id,p]of pos){const n=N.get(id);if(!p.b)continue;
   for(const q of p.b.rows){const e=portOf(n,q.i)?.peer;if(!e||!e.id||!pos.has(e.id))continue;
-   out.push({a:id,b:e.id,port:q.port,far:pname(N.get(e.id),e.port),k:from[id]=(from[id]??-1)+1,j:to[e.id]=(to[e.id]??-1)+1})}}return out}
+   out.push({a:id,b:e.id,port:q.port,far:pname(N.get(e.id),e.port),k:from[id]=(from[id]??-1)+1,j:to[e.id]=(to[e.id]??-1)+1})}}
+ /* chi sale a destra parte dal bordo destro, cosi' non incrocia gli altri cavi dello stesso switch */
+ const turn=l=>{const a=pos.get(l.a),b=pos.get(l.b);return b.cy-b.h/2>a.cy+a.h/2+30?1:b.x>a.x+a.w?2:0};
+ for(const id in from){const own=out.filter(l=>l.a===id&&l.b!==id);own.sort((u,v)=>turn(u)-turn(v)||u.k-v.k).forEach((l,i)=>l.k=i)}return out}
 const selfLoops=(n,b)=>b?b.rows.filter(q=>portOf(n,q.i)?.peer?.id===n.id).length:0;
 function drawStp(g,labels){const M=(x,y,t,anchor)=>labels.append(sv("text",{x,y,"font-size":11,"font-weight":600,"text-anchor":anchor||"start",fill:"var(--stp)",stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","data-stp-label":1},t));
  const loops={};for(const l of stpLines()){const a=pos.get(l.a),b=pos.get(l.b),at={fill:"none",stroke:"var(--block)","stroke-width":2.6,"stroke-linecap":"round","data-stp":1};
@@ -2596,11 +2599,15 @@ function drawStp(g,labels){const M=(x,y,t,anchor)=>labels.append(sv("text",{x,y,
   /* parte da sotto lo switch; arriva da sotto se la destinazione sta piu' in alto, da sopra se sta piu' in basso */
   const step=a.b.rows.length>1?Math.min(58,(a.w-40)/a.b.rows.length):0,x1=a.x+a.w*(step?.12:.5)+l.k*Math.max(step,12),down=b.cy-b.h/2>ya+30,x2=b.x+Math.min(b.w-16,b.w*.62+l.j*22),yb=down?b.cy-b.h/2:b.cy+b.h/2;
   if(down){const c=Math.max(46,Math.min(170,Math.abs(yb-ya)*.45+Math.abs(x2-x1)*.12));g.append(sv("path",{...at,d:`M${x1} ${ya-2}C${x1} ${ya+c} ${x2} ${yb-c} ${x2} ${yb+2}`}))}
-  else{ /* la destinazione sta piu' in alto: esce da sotto, gira di lato e risale dietro agli switch */
-   const s=x2<x1-60?-1:1,x3=x1+s*52,c=Math.max(60,(ya-yb)*.45);g.append(sv("path",{...at,d:`M${x1} ${ya-2}v8a26 20 0 0 ${s>0?0:1} ${s*52} 0C${x3} ${ya+6-c} ${x2} ${yb+c} ${x2} ${yb-2}`}))}
+  else{const top=a.cy-a.h/2-(a.up||0);
+   if(yb>top-50&&Math.abs(x2-x1)>a.w*.6){ /* piu' o meno alla stessa altezza: un arco sotto a entrambi */
+    const d=Math.max(ya,yb)+62+l.k*12;g.append(sv("path",{...at,d:`M${x1} ${ya-2}C${x1} ${d} ${x2} ${d} ${x2} ${yb-2}`}))}
+   else{ /* piu' in alto: esce da sotto, gira all'esterno dello switch di partenza e poi sale; mai dietro a se stesso */
+    const right=x2>a.x+a.w,x3=right?a.x+a.w+44+l.k*9:a.x-20-l.k*9,e=22+l.k*6,rr=14,s=right?1:-1,c=Math.max(50,(top-yb)*.5);
+    g.append(sv("path",{...at,d:`M${x1} ${ya-2}V${ya+e-rr}q0 ${rr} ${s*rr} ${rr}H${x3-s*rr}q${s*rr} 0 ${s*rr} ${-rr}V${top-4}C${x3} ${top-c} ${x2} ${yb+c} ${x2} ${yb-2}`}))}}
   const lift=l.k%2?13:0;M(x1+6,ya+14+(step&&step<50?lift:0),l.port);if(l.far)M(x2+6,down?yb-7-(b.up||0):yb+14,l.far)}}
 function size(n){
- if(isBox(n)){const q=plate(n),b=balloon(n);const tags=tagsOf(n),tx=tags.map(t=>tw(t.port+t.to+(t.st?" · "+t.st:""),1)*.93+20);return{w:Math.max(q.w,b?b.w:0,...tx),h:q.h,up:b?b.h+1:0,b,tags,dn:(tags.length?tags.length*17+8:0)+(b?Math.max(18,selfLoops(n,b)*13+16):0)}}
+ if(isBox(n)){const q=plate(n),b=balloon(n);const tags=tagsOf(n),tx=tags.map(t=>tw(t.port+t.to+(t.st?" · "+t.st:""),1)*.93+20);return{w:Math.max(q.w,b?b.w:0,...tx),h:q.h,up:b?b.h+1:0,b,tags,dn:(tags.length?tags.length*17+8:0)+(b?Math.max(24+b.rows.length*6,selfLoops(n,b)*13+16):0)}}
  return{w:30+tw(cut(title(n),34),n.type!=="host")+(n.ip&&n.ip!==title(n)?tw(n.ip)+10:0)+(guessText(n)?tw(guessText(n))+12:0),h:showTraffic?36:24}}
 const GAP=190,RAIL=26;
 function layout(){
@@ -2649,8 +2656,9 @@ function draw(){
    W.append(sv("path",{d:`M${x1} ${q.cy}H${rx}V${p.cy}H${x2}`,fill:"none",stroke:s.c,"stroke-width":s.w,"stroke-dasharray":pr.l.approx?"3 4":null,"stroke-linejoin":"round"}));
    if(blockedLink(pr.l)&&isBox(N.get(id)))W.append(sv("text",{x:rx+7,y:p.cy+13,"font-size":10.5,fill:"var(--warn)"},"bloccato da STP"));
    const a=pname(N.get(pr.id),pr.pp),b=isBox(N.get(id))?pname(N.get(id),pr.cp):"";
-   if(a)W.append(sv("text",{x:rx+7,y:p.cy-4,"font-size":11,fill:"var(--soft)"},cut(a,12)));
-   if(b)W.append(sv("text",{x:x2-7,y:p.cy-4,"font-size":11,fill:"var(--soft)","text-anchor":"end"},cut(b,12)));
+   const halo={stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round"};
+   if(a)W.append(sv("text",{x:rx+7,y:p.cy-4,"font-size":11,fill:"var(--soft)",...halo},cut(a,12)));
+   if(b)W.append(sv("text",{x:x2-7,y:p.cy-4,"font-size":11,fill:"var(--soft)","text-anchor":"end",...halo},cut(b,12)));
    if(s.t&&Math.max(s.t.t[0],s.t.t[1])>=1000)W.append(sv("text",{x:rx+7,y:p.cy+13,"font-size":10.5,fill:"var(--ink)"},"↓"+rate(s.t.t[0])+" ↑"+rate(s.t.t[1])))}
   L.append(nodeG(id,p,hs.has(id)))}
  const twins={};for(const l of extra){const a=pos.get(l.a),b=pos.get(l.b);if(!a||!b)continue;const s=wireStyle(l),pk=[l.a,l.b].sort().join(),bow=70+45*(twins[pk]=(twins[pk]??-1)+1);
