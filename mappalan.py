@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.4"
+VERSION = "3.5"
 MAP_FORMAT = 4           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2501,7 +2501,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.4">MappaLAN</h1>
+ <h1 title="Versione 3.5">MappaLAN</h1>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
  <button id="bPick">Switch</button>
@@ -2608,6 +2608,17 @@ function portKey(name){const s=String(name).trim();let m;
  if(m=/^([A-Z])(\d+)$/.exec(s))return{g:m[1],sub:"",n:+m[2],k:"lettera"};
  return null}
 const cmp=(a,b)=>String(a).localeCompare(String(b),"it",{numeric:true});
+/* Posizione delle porte come sul frontale: numeri in ordine, dispari sopra e pari sotto; uplink, SFP e gestione staccati a destra */
+function arrange(ports,two){const rank=s=>/mgmt|oobm|^ma$/.test(s)?9:/hundred|forty|qsfp|^hu$|^fo$/.test(s)?5:/twentyfive|sfp28|^twe$/.test(s)?4:/^ten|sfpplus|^te$|^xge?$|^xe-?$/.test(s)?3:/sfp/.test(s)?2:/combo/.test(s)?1:0;
+ const L=ports.map(q=>{const name=String(q.p.name).trim(),num=q.n||+(/(\d+)\D*$/.exec(name)?.[1]??0),low=name.toLowerCase(),pre=(/^sfp28|^qsfp28/.exec(low)?.[0]||"")+low.replace(/[\d\/:.\s]+/g,"");return{...q,num,pre,rk:rank(/^sfp28|^qsfp28/.test(low)?pre:low.replace(/[\d\/:.\s]+/g,"")),b:0}});
+ const by=new Map();for(const q of L){const k=q.sub+"|"+q.rk+"|"+q.pre;(by.get(k)||by.set(k,[]).get(k)).push(q)}
+ /* 24 porte + 1..6 uplink, 48 + 1..6 uplink, 8 + 1 di gestione: le ultime formano un blocco a parte */
+ for(const l of by.values()){const v=l.map(q=>q.num),hi=Math.max(...v),lo=Math.min(...v),cut=lo<=2?[48,24].find(c=>hi>c&&hi<=c+6)||(hi===9&&l.length===9?8:0):0;if(cut)l.forEach(q=>q.b=q.num>cut?1:0)}
+ L.sort((x,y)=>cmp(x.sub,y.sub)||x.rk-y.rk||cmp(x.pre,y.pre)||x.b-y.b||x.num-y.num||cmp(x.p.name,y.p.name));
+ let cx=0,i=0;while(i<L.length){let j=i;const a=L[i];while(j<L.length&&L[j].sub===a.sub&&L[j].rk===a.rk&&L[j].pre===a.pre&&L[j].b===a.b)j++;
+  const S=L.slice(i,j),lo=S[0].num,hi=S[S.length-1].num,base=lo>0&&lo%2===0?lo-1:lo,dense=new Set(S.map(q=>q.num)).size===S.length&&hi-base+1<=S.length*1.6+1;let wide=0;
+  S.forEach((q,k)=>{const o=dense?q.num-base:k;q.x=cx+(two?o>>1:o)*9;q.y=two?(o&1)*10:0;wide=Math.max(wide,q.x)});cx=wide+9+7;i=j}
+ return{list:L,w:Math.max(0,cx-9)}}
 /* {kind:"" | "stack" | "mod", groups:[{g,ports}]} */
 function parts(n){if(n._parts)return n._parts;const ps=physical(n),by=new Map(),types={};
  for(const p of ps){const k=portKey(p.name)||{g:"",sub:"",n:0,k:""};if(k.k)types[k.k]=(types[k.k]||0)+1;(by.get(k.g)||by.set(k.g,[]).get(k.g)).push({p,...k})}
@@ -2615,16 +2626,17 @@ function parts(n){if(n._parts)return n._parts;const ps=physical(n),by=new Map(),
  if(named.length>1){const u=n.hw?.units?.length||0;kind=main==="lettera"?"mod":main==="unita"?"stack":u>1?"stack":u===1||main==="slot"?"mod":"stack"}
  let groups;if(!kind)groups=[{g:"",ports:ps.map(p=>({p,...(portKey(p.name)||{sub:"",n:0})}))}];
  else groups=[...by].sort((a,b)=>(a[0]==="")-(b[0]==="")||cmp(a[0],b[0])).map(([g,ports])=>({g,ports:ports.sort((a,b)=>cmp(a.sub,b.sub)||a.n-b.n)}));
+ groups.forEach(g=>{g.two=!!kind||g.ports.length>8;const q=arrange(g.ports,g.two);g.ports=q.list;g.w=q.w});
  return n._parts={kind,groups,count:named.length}}
+/* posto di una porta nell'ordine del frontale; le aggregazioni in fondo */
+function portRank(n,i){if(!n||!isBox(n))return i;if(!n._rank){n._rank=new Map();let k=0;parts(n).groups.forEach(g=>g.ports.forEach(q=>n._rank.set(q.p.i,k++)))}return n._rank.get(i)??1e5+i}
 const partName=(x,g)=>g===""?"Altre porte":(x.kind==="stack"?"Unità ":"Modulo ")+g;
 const partsText=x=>{const g=x.groups.map(q=>q.g).filter(Boolean),u=new Set(g.map(q=>q.split("/")[0])).size,m=g.filter(q=>/[A-Z]$/.test(q)).length;
  return !x.kind?"":x.kind==="stack"||g.some(q=>q.includes("/"))&&u>1?`stack di ${u}`+(x.kind==="mod"?`, ${m} moduli`:""):`${m||x.count} moduli`};
 /* disegno del frontale: un pannello per unità (in colonna) o per modulo (su due colonne) */
 function plate(n){if(n._plate&&n._plate.t===title(n))return n._plate;const x=parts(n),P=9,sub=[n.ip,partsText(x)].filter(Boolean).join(" · "),head=Math.max(150,tw(cut(title(n),30),1)+42,tw(sub)+24);
  const lw=x.kind?Math.max(...x.groups.map(g=>tw(g.g||"…",1)))+12:0,cols=x.kind==="mod"&&x.groups.length>2?2:1;
- const panels=x.groups.map(g=>{const leds=[];let cx=0,i=0,last=null;const two=x.kind||g.ports.length>8;
-  for(const q of g.ports){if(last!==null&&q.sub!==last){cx+=(two?Math.ceil(i/2):i)*P+6;i=0}last=q.sub;leds.push({p:q.p,x:cx+(two?i>>1:i)*P,y:two?(i%2)*10:0});i++}
-  return{g:g.g,leds,w:cx+(two?Math.ceil(i/2):i)*P-2,two}});
+ const panels=x.groups.map(g=>({g:g.g,leds:g.ports.map(q=>({p:q.p,x:q.x,y:q.y})),w:g.w,two:g.two}));
  const pw=Math.max(...panels.map(q=>q.w),0)+(x.kind?lw+7:0),ph=x.kind?25:0;
  panels.forEach((q,i)=>{q.x=(x.kind?7:11)+(i%cols)*(pw+4);q.y=x.kind?43+Math.floor(i/cols)*(ph+4):45});
  const rows=Math.ceil(panels.length/cols),c=x.groups[0]?.ports.length||0;
@@ -2718,7 +2730,7 @@ function layout(){
   roots.push("?");kids.set("?",lost.map(n=>n.id));lost.forEach(n=>parent.set(n.id,{id:"?",l:{approx:true},pp:null,cp:null}))}
  /* curve tratteggiate: solo fra switch gestiti che stanno negli indirizzi scelti */
  extra=S.links.filter(l=>!used.has(l)&&!l.approx&&own(l.a)&&own(l.b));
- const deg=(x)=>{const p=parent.get(x);return p&&p.pp!=null?p.pp:1e9};
+ const deg=(x)=>{const p=parent.get(x);return p&&p.pp!=null?portRank(N.get(p.id),p.pp):1e9};
  kids.forEach((a,k)=>{a.sort((x,y)=>deg(x)-deg(y)||title(N.get(x)).localeCompare(title(N.get(y)),"it",{numeric:true}));});
  const leaf=id=>!kids.get(id)?.length&&!net(N.get(id));
  /* comprimere nasconde solo i dispositivi finali: uno switch resta sempre visibile */
@@ -2859,7 +2871,7 @@ function ports(d,n){
  if(X.kind){const hw=n.hw||{},ul=el("tbody");X.groups.forEach(g=>{const e=X.kind==="stack"?(hw.units||[]).find(u=>String(u.pos)===g.g):(hw.modules||[]).find(m=>g.g&&new RegExp("(^|[^A-Za-z0-9])"+g.g.replace("/","\\/")+"$","i").test(m.name));
    ul.append(el("tr",{},el("td",{textContent:partName(X,g.g)}),el("td",{},e?e.model||e.descr:"",e?.serial?el("div",{className:"sub",textContent:"S/N "+e.serial}):""),el("td",{className:"num",textContent:g.ports.filter(q=>operOf(n.id,q.p)===1).length+" su "+g.ports.length})))});
   d.append(el("table",{},el("thead",{},el("tr",{},el("th",{textContent:X.kind==="stack"?"Unità dello stack":"Modulo"}),el("th",{textContent:"Modello"}),el("th",{className:"num",textContent:"Collegate"}))),ul),el("h3",{textContent:"Collegamenti"}))}
- if(X.kind){const rank=new Map(X.groups.map((g,i)=>[g.g,i]));list.sort((a,b)=>(rank.get(of.get(a))??99)-(rank.get(of.get(b))??99))}
+ list.sort((a,b)=>portRank(n,a.i)-portRank(n,b.i));
  let head=null;const tb=el("tbody");list.forEach(p=>{const t=S.traffic[n.id+"|"+p.i],o=operOf(n.id,p),who=nb.filter(x=>x.mine===p.i);
   if(o!==1&&!who.length&&!p.alias)return;
   const h=of.has(p)?of.get(p):"\u0000";if(X.kind&&h!==head){head=h;tb.append(el("tr",{className:"grp"},el("td",{colSpan:3,textContent:h==="\u0000"?"Aggregazioni e altre":partName(X,h)})))}
