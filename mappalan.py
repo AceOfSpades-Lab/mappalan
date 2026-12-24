@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.5"
+VERSION = "3.6"
 MAP_FORMAT = 4           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -502,12 +502,18 @@ def collect(net, ip, comm):
                     d["fdb"].setdefault(m, (to_if(p), vlan))
 
     qtab = col(QBRIDGE + (2, 2, 1, 2))
+    # la tabella MAC riporta un numero interno (FID), che su alcuni switch non e' il numero della VLAN
+    same = collections.defaultdict(set)
+    for k, f in (col(QBRIDGE + (4, 2, 1, 3)) if qtab else {}).items():
+        if k and isinstance(f, int):
+            same[f].add(k[-1])
+    fids = {f: min(v) if len(v) == 1 else None for f, v in same.items()}
     qstat = col(QBRIDGE + (2, 2, 1, 3)) if qtab else {}
     for k, p in qtab.items():
         if len(k) == 7 and p and qstat.get(k) != 4:
             m = ":".join("%02x" % x for x in k[1:])
             if good_mac(m):
-                d["fdb"].setdefault(m, (to_if(p), k[0]))
+                d["fdb"].setdefault(m, (to_if(p), fids.get(k[0], k[0])))
     read_fdb(comm, None)
     read_stp(comm)
     if tuple(d["oid"][:7] if isinstance(d["oid"], tuple) else ()) == O("1.3.6.1.4.1.9"):       # Cisco: una tabella per VLAN
@@ -520,6 +526,7 @@ def collect(net, ip, comm):
                 port_if[k[-1]] = x
             read_fdb("%s@%d" % (comm, v), v)
             read_stp("%s@%d" % (comm, v), v)
+    vlan_config(d, col, lambda p: port_if.get(p, p))
     d["bports"] = {i: p for p, i in port_if.items()} or {i: i for i in d["stp"]}
     for p, v in by_if(QBRIDGE + (4, 5, 1, 1)).items():
         d["pvid"][to_if(p)] = v
@@ -545,6 +552,59 @@ def brief(net, ip, comm):
     switch = table or ports >= 2 and bool(services & 2 or re.search(r"switch", descr, re.I))
     return dict(ip=ip, name=label(s.get(5)), descr=descr[:200], location=text(s.get(6)), ports=ports,
                 mac=mac if good_mac(mac) else "", table=table, switch=switch)
+
+
+def port_list(v):
+    """PortList SNMP: un bit per ogni porta di bridge, a partire dalla 1."""
+    return [i * 8 + b + 1 for i, x in enumerate(v) for b in range(8) if x & (0x80 >> b)] if isinstance(v, bytes) else []
+
+
+def ranges(nums):
+    """[1, 2, 3, 7] -> "1-3, 7" """
+    out = []
+    for n in sorted(set(nums)):
+        if out and n == out[-1][1] + 1:
+            out[-1][1] = n
+        else:
+            out.append([n, n])
+    return ", ".join(str(a) if a == b else "%d%s%d" % (a, ", " if b == a + 1 else "-", b) for a, b in out)
+
+
+def vlan_config(d, col, to_port):
+    """VLAN configurate su ogni porta: d["untag"], d["tag"] = {ifIndex: [vlan]}, d["vnames"] = {vlan: nome}."""
+    d["untag"], d["tag"], d["vnames"] = {}, {}, {}
+    egress = {k[-1]: v for k, v in col(QBRIDGE + (4, 3, 1, 2)).items() if k}
+    if egress:
+        plain = {k[-1]: v for k, v in col(QBRIDGE + (4, 3, 1, 4)).items() if k}
+    else:                                             # nessuna tabella statica: si usa lo stato corrente
+        egress = {k[-1]: v for k, v in col(QBRIDGE + (4, 2, 1, 4)).items() if k}
+        plain = {k[-1]: v for k, v in col(QBRIDGE + (4, 2, 1, 5)).items() if k} if egress else {}
+    if egress:
+        d["vnames"] = {k[-1]: label(v) for k, v in col(QBRIDGE + (4, 3, 1, 1)).items() if k and label(v)}
+        for vid, bits in egress.items():
+            free = set(port_list(plain.get(vid)))
+            for p in port_list(bits):
+                i = to_port(p)
+                if i in d["ifs"]:
+                    d["untag" if p in free else "tag"].setdefault(i, []).append(vid)
+        return
+    if tuple(d["oid"][:7] if isinstance(d["oid"], tuple) else ()) != O("1.3.6.1.4.1.9"):
+        return
+    alive = {k[-1] for k, v in col(VTP).items() if v == 1 and not 1002 <= k[-1] <= 1005}
+    d["vnames"] = {k[-1]: label(v) for k, v in col(VTP[:-1] + (4,)).items() if k and k[-1] in alive and label(v)}
+    trunk = VTP[:-4] + (6, 1, 1)                      # vlanTrunkPortEntry
+    for k, v in col(O("1.3.6.1.4.1.9.9.68.1.2.2.1.2")).items():
+        if k and isinstance(v, int) and v:
+            d["untag"][k[-1]] = [v]
+    active = [k[-1] for k, v in col(trunk + (14,)).items() if k and v == 1]
+    if active:
+        native = {k[-1]: v for k, v in col(trunk + (5,)).items() if k}
+        maps = [{k[-1]: v for k, v in col(trunk + (c,)).items() if k} for c in (4, 17, 18, 19)]
+        for i in active:                              # quattro tabelle da 1024 VLAN; il primo bit e' la VLAN 0
+            on = {q * 1024 + b - 1 for q, m in enumerate(maps) for b in port_list(m.get(i))} & alive
+            nat = native.get(i)
+            d["untag"][i] = [nat] if nat else []
+            d["tag"][i] = sorted(on - {nat})
 
 
 def hardware(net, ip, comm):
@@ -670,7 +730,7 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
     """
     devs = merge_devices(devs)
     for d in devs:
-        for k in ("logical", "stp", "stp_vlans", "bports", "desig"):
+        for k in ("logical", "stp", "stp_vlans", "bports", "desig", "tag", "untag", "vnames"):
             d.setdefault(k, {})
     nodes, links, by_mac = {}, [], {}
     ip_mac = dict(arp)
@@ -687,13 +747,20 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
         low = d["descr"].lower()
         kind = "switch" if d["switch"] else "router" if d["services"] & 4 and not d["services"] & 64 \
             else "printer" if re.search(r"print|laserjet|jetdirect|kyocera|brother|lexmark|ricoh", low) else "host"
+        heard = collections.defaultdict(set)          # VLAN viste passare, dalla tabella MAC
+        for p, v in d["fdb"].values():
+            if v:
+                heard[p].add(v)
         ports = [dict(i=i, name=f["name"] or f["descr"] or str(i), descr=f["descr"], alias=f["alias"],
                       type=f["type"], speed=f["speed"], oper=f["oper"], admin=f["admin"],
                       pvid=d["pvid"].get(i), lag=d["lag"].get(i), logical=i in d["logical"],
-                      stp=d["stp"].get(i), bp=d["bports"].get(i), stpv=d["stp_vlans"].get(i)) for i, f in sorted(d["ifs"].items())]
+                      stp=d["stp"].get(i), bp=d["bports"].get(i), stpv=d["stp_vlans"].get(i),
+                      untag=ranges(d["untag"].get(i, ())), tag=ranges(d["tag"].get(i, ())),
+                      heard=ranges(heard.get(i, ()))) for i, f in sorted(d["ifs"].items())]
         nodes[d["id"]] = dict(id=d["id"], type=kind, name=d["name"] or names.get(d["ip"], ""), ip=d["ip"],
                               ips=d["ips"], macs=own, descr=d["descr"], location=d["location"],
-                              snmp=True, community=d["community"], ports=ports, hw=d.get("hw"))
+                              snmp=True, community=d["community"], ports=ports, hw=d.get("hw"),
+                              vlans=d["vnames"], vlancfg=bool(d["tag"] or d["untag"]))
         for m in own:
             by_mac.setdefault(m, d["id"])
     dev = {d["id"]: d for d in devs}
@@ -1339,6 +1406,15 @@ class DemoNet:
                 mib[STP[:-1] + (9, bp)] = (0x8000 | ap).to_bytes(2, "big")
         for p in range(1, cnt + 1):
             mib.setdefault(STP + (p,), 5 if p in used or p in spare else 1)
+        trunks = {p for p, b in used.items() if b in self.sw or b in getattr(self, "dumb", ())} | set(spare)
+        extra = {p: v for p, v in ((p, {"ap-piano1": {30}, "voip-reception": {40}}.get(b)) for p, b in used.items()) if v}
+        home = 20 if n == "sw-produzione" else 10
+        for vid, name in ((1, "Gestione"), (10, "Uffici"), (20, "Produzione"), (30, "WiFi ospiti"), (40, "Voce")):
+            plain = trunks if vid == 1 else set(range(1, cnt + 1)) - trunks if vid == home else set()
+            every = plain | trunks | {p for p, v in extra.items() if vid in v}
+            bits = lambda ps: bytes(sum(0x80 >> b for b in range(8) if o * 8 + b + 1 in ps) for o in range((cnt + 7) // 8))
+            mib.update({QBRIDGE + (4, 3, 1, 1, vid): name.encode(), QBRIDGE + (4, 3, 1, 2, vid): bits(every),
+                        QBRIDGE + (4, 3, 1, 4, vid): bits(plain)})
         bb = bytes.fromhex(base.replace(":", ""))
         mib[BRIDGE + (1, 1, 0)] = bb
         mib[IPAD + O(ip)] = 1000
@@ -1357,7 +1433,7 @@ class DemoNet:
             mib.update({IFT + (2, i): ("Porta %d" % p).encode(), IFT + (3, i): 6, IFT + (5, i): min(sp, 2**32 - 1),
                         IFT + (6, i): bb[:5] + bytes([p]), IFT + (7, i): 1, IFT + (8, i): 1 if p in used or p in spare else 2,
                         IFX + (1, i): self.port_name(n, p).encode(), IFX + (15, i): sp // 10**6,
-                        BRIDGE + (1, 4, 1, 2, p): i, QBRIDGE + (4, 5, 1, 1, p): 20 if n == "sw-produzione" else 10})
+                        BRIDGE + (1, 4, 1, 2, p): i, QBRIDGE + (4, 5, 1, 1, p): 1 if used.get(p) in self.sw or p in spare else 20 if n == "sw-produzione" else 10})
             if used.get(p) in self.sw:
                 mib[IFX + (18, i)] = ("verso " + used[p]).encode()
         for x in list(self.h) + list(self.sw):
@@ -1482,7 +1558,7 @@ class Cancelled(Exception):
 def revive(d):
     """Ricostruisce una lettura SNMP salvata in JSON (dove le chiavi numeriche diventano testo)."""
     d = json.loads(json.dumps(dict(d, logical=d.get("logical", {})), default=lambda v: v.decode("latin-1") if isinstance(v, bytes) else str(v)))
-    for k in ("ifs", "pvid", "lag", "logical", "stp", "stp_vlans", "bports", "desig"):
+    for k in ("ifs", "pvid", "lag", "logical", "stp", "stp_vlans", "bports", "desig", "tag", "untag", "vnames"):
         d[k] = {int(i): v for i, v in d.get(k, {}).items()}
     d["fdb"] = {m: tuple(v) for m, v in d["fdb"].items()}
     d["oid"] = tuple(d["oid"]) if isinstance(d["oid"], list) else ()
@@ -2439,6 +2515,8 @@ header h1{font-size:16px;margin:0 8px 0 0}
 .counts{display:flex;gap:14px;margin-left:auto;color:var(--soft);font-variant-numeric:tabular-nums}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:var(--mute);flex:none}
 .dot.block{background:var(--block)}.blk{color:var(--warn);font-weight:600}
+#pop{position:absolute;z-index:4;width:300px;max-height:70%;overflow:auto;background:var(--surface);border:1px solid var(--wire);border-radius:7px;padding:12px;box-shadow:0 8px 24px #0003}#pop .px{float:right;border:0;background:none;font-size:18px;line-height:1;padding:2px 6px}#pop .pst{margin:6px 0 2px;display:flex;align-items:center}
+.vlans{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;margin:10px 0 4px;align-items:start}.vlans .wide{grid-column:1/-1;font-size:12px}.vk{color:var(--soft);padding-top:2px}.vv{display:flex;flex-wrap:wrap;gap:4px}.chip{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:13px}
 #legend{position:absolute;right:12px;bottom:12px;display:flex;gap:12px;flex-wrap:wrap;padding:6px 10px;background:var(--surface);border:1px solid var(--line);border-radius:5px;font-size:12px;color:var(--soft)}#legend i{display:inline-block;width:9px;height:9px;border-radius:1px;margin-right:5px}#legend .dash{width:20px;height:0;border-top:2px dashed var(--warn);vertical-align:middle;border-radius:0}
 .dot.up{background:var(--up)}.dot.down{background:var(--down)}
 #bar{grid-row:2;grid-column:1/-1;display:flex;gap:12px;align-items:center;padding:7px 14px;border-bottom:1px solid var(--line);background:var(--surface)}
@@ -2501,7 +2579,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.5">MappaLAN</h1>
+ <h1 title="Versione 3.6">MappaLAN</h1>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
  <button id="bPick">Switch</button>
@@ -2520,6 +2598,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
   <button class="main" id="eSet">Configura la rete</button><button id="ePick" hidden>Scegli gli switch</button><button id="eDemo">Prova con una rete demo</button></div></div>
  <div id="tools"><button id="fit">Adatta</button><button id="zin" aria-label="Ingrandisci">+</button><button id="zout" aria-label="Riduci">−</button>
   <button id="tHost" aria-pressed="true">Host</button><button id="tTraf" aria-pressed="false">Traffico</button><button id="tidy" hidden>Riordina</button><button id="noDemo" hidden>Esci dalla demo</button></div>
+ <div id="pop" role="dialog" aria-label="VLAN della porta" hidden></div>
  <div id="legend" hidden><span><i style="background:var(--up)"></i>collegata</span><span><i style="background:var(--led-off)"></i>libera</span><span><i style="background:var(--block)"></i>bloccata da STP</span><span><i style="background:var(--block);width:20px;height:3px;vertical-align:middle"></i>cavo bloccato da STP</span></div>
 </main>
 <aside>
@@ -2662,7 +2741,7 @@ function rowY(p,l,id){const k=p.tags.findIndex(t=>t.l===l);if(k>=0)return p.cy+p
 /* cavi bloccati da Spanning Tree: linee gialle sotto agli switch, dalla porta bloccata allo switch dall'altra parte */
 function stpLines(){const out=[],from={},to={};for(const[id,p]of pos){const n=N.get(id);if(!p.b)continue;
   for(const q of p.b.rows){const e=portOf(n,q.i)?.peer;if(!e||!e.id||!pos.has(e.id))continue;
-   out.push({a:id,b:e.id,port:q.port,far:pname(N.get(e.id),e.port),k:from[id]=(from[id]??-1)+1,j:to[e.id]=(to[e.id]??-1)+1})}}
+   out.push({a:id,b:e.id,i:q.i,e:e.port,port:q.port,far:pname(N.get(e.id),e.port),k:from[id]=(from[id]??-1)+1,j:to[e.id]=(to[e.id]??-1)+1})}}
  /* chi sale a destra parte dal bordo destro, cosi' non incrocia gli altri cavi dello stesso switch */
  const turn=l=>{const a=pos.get(l.a),b=pos.get(l.b);return b.cy-b.h/2>a.cy+a.h/2+30?1:b.x>a.x+a.w?2:0};
  for(const id in from){const own=out.filter(l=>l.a===id&&l.b!==id);own.sort((u,v)=>turn(u)-turn(v)||u.k-v.k).forEach((l,i)=>l.k=i)}return out}
@@ -2704,11 +2783,12 @@ function findRoutes(){const lines=stpLines().filter(l=>l.a!==l.b),key=JSON.strin
  routeKey=key;return routeMemo}
 function roundPath(P){let d=`M${P[0][0]} ${P[0][1]}`;for(let k=1;k<P.length-1;k++){const[a,b,c]=[P[k-1],P[k],P[k+1]],l1=Math.hypot(b[0]-a[0],b[1]-a[1]),l2=Math.hypot(c[0]-b[0],c[1]-b[1]),q=Math.min(10,l1/2,l2/2);
   d+=`L${b[0]-(b[0]-a[0])/l1*q} ${b[1]-(b[1]-a[1])/l1*q}Q${b[0]} ${b[1]} ${b[0]+(c[0]-b[0])/l2*q} ${b[1]+(c[1]-b[1])/l2*q}`}const e=P[P.length-1];return d+`L${e[0]} ${e[1]}`}
-function drawStp(g,labels){const M=(x,y,t)=>labels.append(sv("text",{x,y,"font-size":11,"font-weight":600,fill:"var(--stp)",stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","data-stp-label":1},t));
+const hot=(id,i)=>isBox(N.get(id))&&i!=null?{"data-port":id+"|"+i,style:"cursor:pointer;pointer-events:all"}:{};
+function drawStp(g,labels){const M=(x,y,t,id,i)=>labels.append(sv("text",{x,y,...hot(id,i),"font-size":11,"font-weight":600,fill:"var(--stp)",stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","data-stp-label":1},t));
  const at={fill:"none",stroke:"var(--block)","stroke-width":2.6,"stroke-linecap":"round","data-stp":1},loops={};
- for(const l of stpLines())if(l.a===l.b){const a=pos.get(l.a),ya=a.cy+a.h/2,i=loops[l.a]=(loops[l.a]??-1)+1,x=a.x+22+i*9,w=a.w*.5-i*18,d=16+i*13;g.append(sv("path",{...at,"data-self":1,d:`M${x} ${ya-2}v${d-6}q0 8 8 8h${w-16}q8 0 8 -8v${-(d-6)}`}));M(x+w+6,ya+d+2,l.port+" ↔ "+(l.far||"?"))}
+ for(const l of stpLines())if(l.a===l.b){const a=pos.get(l.a),ya=a.cy+a.h/2,i=loops[l.a]=(loops[l.a]??-1)+1,x=a.x+22+i*9,w=a.w*.5-i*18,d=16+i*13;g.append(sv("path",{...at,"data-self":1,d:`M${x} ${ya-2}v${d-6}q0 8 8 8h${w-16}q8 0 8 -8v${-(d-6)}`}));M(x+w+6,ya+d+2,l.port+" ↔ "+(l.far||"?"),l.a,l.i)}
  if(dragging)return;                       /* durante il trascinamento i percorsi si ricalcolano al rilascio */
- for(const q of findRoutes()){if(!q.pts)continue;g.append(sv("path",{...at,d:roundPath(q.pts),"data-from":q.l.a,"data-to":q.l.b}));M(q.x1+5,q.ya+12,q.l.port);if(q.l.far)M(q.end[0]+5,q.end[1]<q.end[2]?q.end[2]-4:q.end[2]+12,q.l.far)}}
+ for(const q of findRoutes()){if(!q.pts)continue;g.append(sv("path",{...at,d:roundPath(q.pts),"data-from":q.l.a,"data-to":q.l.b}));M(q.x1+5,q.ya+12,q.l.port,q.l.a,q.l.i);if(q.l.far)M(q.end[0]+5,q.end[1]<q.end[2]?q.end[2]-4:q.end[2]+12,q.l.far,q.l.b,q.l.e)}}
 function size(n){
  if(isBox(n)){const q=plate(n),b=balloon(n);const tags=tagsOf(n),tx=tags.map(t=>tw(t.port+t.to+(t.st?" · "+t.st:""),1)*.93+20);return{w:Math.max(q.w,b?b.w:0,...tx),h:q.h,up:b?b.h+1:0,b,tags,dn:(tags.length?tags.length*17+8:0)+(b?Math.max(24+b.rows.length*6,selfLoops(n,b)*13+16):0)}}
  return{w:30+tw(cut(title(n),34),n.type!=="host")+(n.ip&&n.ip!==title(n)?tw(n.ip)+10:0)+(guessText(n)?tw(guessText(n))+12:0),h:showTraffic?36:24}}
@@ -2760,8 +2840,8 @@ function draw(){
    if(blockedLink(pr.l)&&isBox(N.get(id)))W.append(sv("text",{x:rx+7,y:p.cy+13,"font-size":10.5,fill:"var(--warn)"},"bloccato da STP"));
    const a=pname(N.get(pr.id),pr.pp),b=isBox(N.get(id))?pname(N.get(id),pr.cp):"";
    const halo={stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round"};
-   if(a)W.append(sv("text",{x:rx+7,y:p.cy-4,"font-size":11,fill:"var(--soft)",...halo},cut(a,12)));
-   if(b)W.append(sv("text",{x:x2-7,y:p.cy-4,"font-size":11,fill:"var(--soft)","text-anchor":"end",...halo},cut(b,12)));
+   if(a)W.append(sv("text",{x:rx+7,y:p.cy-4,"font-size":11,fill:"var(--soft)",...halo,...hot(pr.id,pr.pp)},cut(a,12)));
+   if(b)W.append(sv("text",{x:x2-7,y:p.cy-4,"font-size":11,fill:"var(--soft)","text-anchor":"end",...halo,...hot(id,pr.cp)},cut(b,12)));
    if(s.t&&Math.max(s.t.t[0],s.t.t[1])>=1000)W.append(sv("text",{x:rx+7,y:p.cy+13,"font-size":10.5,fill:"var(--ink)"},"↓"+rate(s.t.t[0])+" ↑"+rate(s.t.t[1])))}
   L.append(nodeG(id,p,hs.has(id)))}
  const twins={};for(const l of extra){const a=pos.get(l.a),b=pos.get(l.b);if(!a||!b)continue;const s=wireStyle(l),pk=[l.a,l.b].sort().join(),bow=70+45*(twins[pk]=(twins[pk]??-1)+1);
@@ -2782,7 +2862,7 @@ function nodeG(id,p,hit){
   const f=plate(n);g.append(sv("text",{x:11,y:35,"font-size":12,fill:"var(--case-ink)",opacity:.75},f.sub));
   for(const q of f.panels){const ox=q.x+f.lw,oy=q.y+(f.kind?4:0);
    if(f.kind){g.append(sv("rect",{x:q.x,y:q.y,width:f.pw,height:f.ph,rx:2,fill:"var(--slot)"}),sv("text",{x:q.x+f.lw/2,y:q.y+f.ph/2+4,"font-size":12,"font-weight":600,"text-anchor":"middle",fill:"var(--case-ink)"},q.g||"…"))}
-   for(const l of q.leds){const o=operOf(id,l.p),off=l.p.admin===2;const e=sv("rect",{x:ox+l.x,y:oy+l.y,width:7,height:7,rx:1,fill:off?"none":blockedPort(id,l.p.i)?"var(--block)":o===1?"var(--up)":"var(--led-off)",stroke:off?"var(--led-off)":"none"});
+   for(const l of q.leds){const o=operOf(id,l.p),off=l.p.admin===2;const e=sv("rect",{x:ox+l.x,y:oy+l.y,width:7,height:7,rx:1,"data-port":id+"|"+l.p.i,fill:off?"none":blockedPort(id,l.p.i)?"var(--block)":o===1?"var(--up)":"var(--led-off)",stroke:off?"var(--led-off)":"none"});
     e.append(sv("title",{},l.p.name+(l.p.alias?" ("+l.p.alias+")":"")+": "+(off?"disabilitata":blockedPort(id,l.p.i)?"bloccata da Spanning Tree":o===1?"collegata":"libera")));g.append(e)}}
  }else{
   g.append(sv("rect",{x:-2,y:1,width:p.w+6,height:22,rx:4,fill:hit?"var(--hit)":on?"var(--surface)":"var(--bg)",stroke:on?"var(--accent)":"none","stroke-width":2}));
@@ -2810,18 +2890,39 @@ function pick(id,go){sel=id;tab("det");if(go)reveal(id);else draw();details()}
 /* ---------- puntatore: sposta la vista, trascina un ramo, pizzica per zoomare ---------- */
 const map=$("#map"),ptr=new Map();let grab=null;
 map.addEventListener("pointerdown",e=>{if(e.button)return;map.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);const f=e.target.closest("[data-fold]"),n=e.target.closest("[data-id]");
- grab={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y,id:n?.dataset.id,fold:f?.dataset.fold,moved:false,dx:0,dy:0};if(ptr.size>1)grab=null});
+ grab={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y,id:n?.dataset.id,fold:f?.dataset.fold,port:e.target.closest("[data-port]")?.dataset.port,moved:false,dx:0,dy:0};if(ptr.size>1)grab=null});
 map.addEventListener("pointermove",e=>{if(!ptr.has(e.pointerId))return;const old=ptr.get(e.pointerId);
  if(ptr.size===2){const o=[...ptr].find(([k])=>k!==e.pointerId)[1],d0=Math.hypot(old[0]-o[0],old[1]-o[1]),d1=Math.hypot(e.clientX-o[0],e.clientY-o[1]),r=map.getBoundingClientRect();if(d0)zoom(d1/d0,(e.clientX+o[0])/2-r.left,(e.clientY+o[1])/2-r.top)}
- ptr.set(e.pointerId,[e.clientX,e.clientY]);if(!grab)return;const dx=e.clientX-grab.x,dy=e.clientY-grab.y;if(!grab.moved&&Math.hypot(dx,dy)<5)return;grab.moved=true;
+ ptr.set(e.pointerId,[e.clientX,e.clientY]);if(!grab)return;const dx=e.clientX-grab.x,dy=e.clientY-grab.y;if(!grab.moved&&Math.hypot(dx,dy)<5)return;grab.moved=true;closePop();
  if(grab.id&&grab.id!=="?"){dragging=true;const nx=dx/view.k,ny=dy/view.k;shift(grab.id,nx-grab.dx,ny-grab.dy);grab.dx=nx;grab.dy=ny;draw()}else{map.classList.add("pan");view.x=grab.vx+dx;view.y=grab.vy+dy;move()}});
 function drop(e){ptr.delete(e.pointerId);map.classList.remove("pan");const g=grab;grab=null;dragging=false;if(!g||e.type==="pointercancel")return;
  if(g.moved){if(g.id&&g.id!=="?"){const o=S.offsets[g.id]||[0,0];S.offsets[g.id]=[o[0]+g.dx,o[1]+g.dy];run(api("offsets",{id:g.id,dx:o[0]+g.dx,dy:o[1]+g.dy}))}return}
+ if(g.port)return openPop(g.port,e.clientX,e.clientY);closePop();
  if(g.fold)fold(g.fold);else if(g.id)pick(g.id);else{sel=null;draw();details()}}
 map.addEventListener("pointerup",drop);map.addEventListener("pointercancel",drop);
-map.addEventListener("wheel",e=>{e.preventDefault();const r=map.getBoundingClientRect();zoom(Math.exp(-e.deltaY*(e.deltaMode?.03:.0015)),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+map.addEventListener("wheel",e=>{e.preventDefault();closePop();const r=map.getBoundingClientRect();zoom(Math.exp(-e.deltaY*(e.deltaMode?.03:.0015)),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 map.addEventListener("keydown",e=>{const id=e.target.closest("[data-id]")?.dataset.id;if(id&&(e.key==="Enter"||e.key===" ")){e.preventDefault();pick(id)}});
 function fold(id){if(!showHosts&&!closed.has(id)&&layout.vis(id).length<kids.get(id).length){setHosts(true)}else closed.has(id)?closed.delete(id):closed.add(id);layout();draw()}
+
+/* ---------- VLAN di una porta ---------- */
+function vlanBox(n,p){const box=el("div",{className:"vlans"}),group=p.lag&&!p.tag&&!p.untag?n.ports.find(q=>q.i===p.lag):null,q=group||p;
+ const names=t=>{const out=[];for(const x of t.split(", ").filter(Boolean)){const[a,b]=x.split("-").map(Number);if(b&&b-a>40){out.push([x,""]);continue}for(let v=a;v<=(b||a);v++)out.push([v,n.vlans?.[v]||""])}return out};
+ const row=(k,t,none)=>box.append(el("div",{className:"vk",textContent:k}),el("div",{className:"vv"},...(t?names(t).map(([v,m])=>el("span",{className:"chip"},el("b",{textContent:v}),m&&m.toLowerCase()!=="vlan"+v?" "+m:"")):[el("span",{className:"sub",textContent:none})])));
+ if(group)box.append(el("div",{className:"sub wide",textContent:"Fa parte di "+short(group.name)+": le VLAN sono quelle dell'aggregazione."}));
+ if(n.vlancfg){row("Untagged",q.untag,"nessuna");row("Tagged",q.tag,"nessuna");
+  if(p.pvid&&q.untag&&!names(q.untag).some(([v])=>v===p.pvid))box.append(el("div",{className:"bad wide",textContent:"PVID "+p.pvid+": diverso dalla VLAN untagged, da controllare."}))}
+ else{if(p.pvid)row("PVID",String(p.pvid),"");row("Viste passare",q.heard,"nessuna");
+  box.append(el("div",{className:"sub wide",textContent:"Lo switch non pubblica la configurazione via SNMP: non so quali siano tagged. L'elenco viene dalla tabella MAC e può essere incompleto."}))}
+ return box}
+let popKey=null;
+function closePop(){$("#pop").hidden=true;popKey=null}
+function openPop(key,x,y){const cut2=key.lastIndexOf("|"),n=N.get(key.slice(0,cut2)),p=portOf(n,+key.slice(cut2+1));if(!p)return;if(popKey===key)return closePop();popKey=key;
+ const o=operOf(n.id,p),nb=neighbours(n.id).filter(z=>z.mine===p.i&&N.has(z.o)),pop=$("#pop"),sp=p.speed>=1e9?p.speed/1e9+" Gb/s":p.speed?p.speed/1e6+" Mb/s":"";
+ pop.replaceChildren(el("button",{className:"px","aria-label":"Chiudi",textContent:"×",on:{click:closePop}}),el("b",{textContent:short(p.name)}),el("div",{className:"sub",textContent:title(n)+(p.alias?" · "+p.alias:"")}),
+  el("div",{className:"pst"},dot(blockedPort(n.id,p.i)?"block":o===1?"up":""),(p.admin===2?"Disabilitata":blockedPort(n.id,p.i)?"Bloccata da Spanning Tree":o===1?"Collegata":"Libera")+(o===1&&sp?" · "+sp:"")),
+  nb.length?el("div",{className:"sub",textContent:"Verso "+nb.slice(0,2).map(z=>title(N.get(z.o))+(z.his!=null?" ("+pname(N.get(z.o),z.his)+")":"")).join(", ")+(nb.length>2?" e altri "+(nb.length-2):"")}):p.peer&&blockedPort(n.id,p.i)?el("div",{className:"sub",textContent:"Verso "+farOf(n,p)}):"",vlanBox(n,p));
+ pop.hidden=false;const s=$("#stage").getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;pop.style.left=Math.max(8,Math.min(x-s.left+10,s.width-w-8))+"px";pop.style.top=Math.max(8,y-s.top+14+h>s.height-8?y-s.top-h-12:y-s.top+14)+"px"}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closePop()});
 
 /* ---------- pannello ---------- */
 function tab(t){$$("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===t));["det","list","ev"].forEach(x=>$("#"+x).hidden=x!==t);({list:devices,ev:events}[t]||(()=>{}))()}
@@ -2878,7 +2979,7 @@ function ports(d,n){
   tb.append(el("tr",{},el("td",{title:p.descr},dot(blockedPort(n.id,p.i)?"block":o===1?"up":""),el("button",{className:"linkish",textContent:short(p.name),title:"Mostra andamento",on:{click:()=>{openPort=openPort===p.i?null:p.i;details()}}}),p.pvid?el("div",{className:"sub",textContent:"VLAN "+p.pvid}):"",blockedPort(n.id,p.i)?el("div",{className:"blk",textContent:"Bloccata da STP → "+farOf(n,p)+(p.stpv?" (VLAN "+p.stpv.slice(0,8).join(", ")+(p.stpv.length>8?"…":"")+")":"")}):"",t&&(t[2]||t[3])?el("div",{className:"bad",textContent:`${t[2]} errori, ${t[3]} scartati`}):""),
    el("td",{},...who.flatMap((x,i)=>[i?el("br"):"",goTo(N.get(x.o))]),p.alias?el("div",{className:"sub",textContent:p.alias}):""),
    el("td",{className:"num"},t?"↓ "+rate(t[0]):"",el("br"),t?"↑ "+rate(t[1]):"")));
-  if(openPort===p.i){const c=el("td",{colSpan:3});tb.append(el("tr",{},c));spark(c,n.id,p)}});
+  if(openPort===p.i){const c=el("td",{colSpan:3});c.append(vlanBox(n,p));tb.append(el("tr",{},c));spark(c,n.id,p)}});
  d.append(el("table",{},el("thead",{},el("tr",{},el("th",{textContent:"Porta"}),el("th",{textContent:"Collegato"}),el("th",{className:"num",textContent:"Traffico"}))),tb));
  const free=list.length-[...tb.children].filter(r=>r.children.length===3).length;if(free)d.append(el("p",{className:"hint",textContent:free===1?"1 porta libera non elencata.":free+" porte libere non elencate."}))}
 async function spark(c,id,p){let h;try{h=await(await fetch(`/api/history?id=${encodeURIComponent(id)}&if=${p.i}`)).json()}catch(e){return}
