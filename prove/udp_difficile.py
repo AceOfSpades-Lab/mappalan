@@ -1,7 +1,7 @@
 """Switch difficili su UDP reale: pacchetti persi, silenzio sulle tabelle non gestite, risposte grandi scartate."""
 import _base
 import sys,importlib.util,random,threading,socket,bisect,time,tempfile
-sp=importlib.util.spec_from_file_location("c",sys.argv[1]);c=importlib.util.module_from_spec(sp);sp.loader.exec_module(c)
+sp=importlib.util.spec_from_file_location("c",sys.argv[1]);c=importlib.util.module_from_spec(sp);sp.loader.exec_module(c);import rete_demo;rete_demo.prepara(c)
 demo=c.DemoNet();LOSS=float(sys.argv[2]);off=set()
 def val(v): return c.tlv(4,v) if isinstance(v,bytes) else c.enc_oid(v) if isinstance(v,tuple) else c.enc_int(v,0x46 if v>2**31 else 2)
 def agent(ip,mib):

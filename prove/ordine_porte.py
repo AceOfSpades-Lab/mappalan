@@ -1,7 +1,7 @@
 import _base
 import subprocess,sys,time
 from playwright.sync_api import sync_playwright
-srv=subprocess.Popen([sys.executable,_base.PROGRAMMA,"--no-browser","--demo","--dati",_base.TMP+"/m8.json","--port","8098"],stdout=subprocess.PIPE,text=True);U=srv.stdout.readline().split("su ")[1].split()[0]
+srv=subprocess.Popen([sys.executable,_base.RETE_DEMO,"--no-browser","--dati",_base.TMP+"/m8.json","--port","8098"],stdout=subprocess.PIPE,text=True);U=srv.stdout.readline().split("su ")[1].split()[0]
 try:
  with sync_playwright() as p:
   b=p.chromium.launch(**_base.CHROME);pg=b.new_page();pg.on("pageerror",lambda e:print("PAGEERR",e));pg.goto(U);pg.wait_for_timeout(800)

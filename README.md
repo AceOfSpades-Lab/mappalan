@@ -28,7 +28,6 @@ Per eseguire sempre e solo una versione che hai già verificato, metti nel colle
 
 ```
 python mappalan.py
-python mappalan.py --demo
 ```
 
 Richiede Python 3.8 o successivo, nessuna dipendenza.
@@ -43,7 +42,7 @@ Richiede Python 3.8 o successivo, nessuna dipendenza.
 
 ## Immagini
 
-Tutte le immagini vengono dalla rete simulata (`--demo`).
+Le immagini mostrano una rete inventata, che non fa parte del programma.
 
 **VLAN di una porta**: clic sul nome della porta per vedere VLAN untagged e tagged.
 

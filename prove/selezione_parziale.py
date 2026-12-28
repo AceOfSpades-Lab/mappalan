@@ -1,7 +1,7 @@
 """Si seleziona solo una parte degli switch: i legami fra quelli scelti devono restare giusti (diretti o tramite uno non gestito)."""
 import _base
 import sys,random,time,collections,importlib.util
-sp=importlib.util.spec_from_file_location("c",sys.argv[1]);c=importlib.util.module_from_spec(sp);sp.loader.exec_module(c)
+sp=importlib.util.spec_from_file_location("c",sys.argv[1]);c=importlib.util.module_from_spec(sp);sp.loader.exec_module(c);import rete_demo;rete_demo.prepara(c)
 R=int(sys.argv[2]);blind="nomac" in sys.argv;bad=wrong=0
 for seed in range(R):
     r=random.Random(seed);d=c.DemoNet.__new__(c.DemoNet);d.t0=d.flap=time.time();d.edges=[];d.sw={};d.h={};d.backup=[];free={}

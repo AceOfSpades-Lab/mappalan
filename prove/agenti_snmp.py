@@ -1,7 +1,7 @@
 """Agenti SNMP finti su UDP reale + verifica della topologia contro la verita' nota."""
 import _base
 import sys, socket, threading, bisect, time, random
-import mappalan as c
+import mappalan as c,rete_demo;rete_demo.prepara(c)
 c.LLDP = c.O('1.0.8802.1.1.2.1')
 
 demo = c.DemoNet()

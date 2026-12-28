@@ -1,5 +1,5 @@
 import _base
-import sys,socket,threading,time,random;import mappalan as m
+import sys,socket,threading,time,random;import mappalan as m,rete_demo;rete_demo.prepara(m)
 def agent(ip,comm,vers,loss=0,delay=0,err=False):
     s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind((ip,1171))
     def go():

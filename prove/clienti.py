@@ -1,7 +1,7 @@
 import _base
 import subprocess,sys,time,os,shutil,json,re,http.client
 from playwright.sync_api import sync_playwright
-D=_base.TMP+"/clitest";shutil.rmtree(D,1);os.makedirs(D);import mappalan as m
+D=_base.TMP+"/clitest";shutil.rmtree(D,1);os.makedirs(D);import mappalan as m,rete_demo;rete_demo.prepara(m)
 a=m.App(D+"/mappalan_dati.json");d=m.DemoNet();a.demo=d;a.settings.update(ranges="192.168.10.0/24",communities="segretaA,public",selected=[v[0] for v in d.sw.values()]);a.start_scan()
 while a.scan["running"]:time.sleep(.05)
 a.demo=None;a.client="";a.save();t=open(a.path).read();j=json.loads(t);j={k:v for k,v in j.items() if k not in("client","last_scan")}|{"last_scan":j["last_scan"]};json.dump(j,open(a.path,"w"))   # come lo salvava la 3.6
@@ -26,7 +26,6 @@ try:
   pg.click("#bCli");pg.wait_for_timeout(400);pg.screenshot(path=_base.TMP+"/c1.png");pg.locator(".cli .go",has_text="Rossi").click();pg.wait_for_timeout(1500)
   print("aperto:",pg.inner_text("#bCli"),"| nodi",pg.evaluate("S.nodes.length"),"community",pg.evaluate("S.settings.communities"),"elenco switch aperto da solo:",pg.is_visible("#dPick"));pg.screenshot(path=_base.TMP+"/c2.png")
   pg.click("#bCli");pg.wait_for_timeout(300);pg.click("#cTemp");pg.wait_for_timeout(600);print("temporaneo:",pg.inner_text("#bCli"),pg.evaluate("S.nodes.length"))
-  pg.click("#bCli");pg.wait_for_timeout(300);pg.click("#cDemo");pg.wait_for_timeout(5000);print("demo: elenco",pg.is_visible("#dPick"));pg.click("#pNo");pg.click("#noDemo");pg.wait_for_timeout(800);print("uscita demo:",pg.inner_text("#bCli"))
   pg.click("#bCli");pg.wait_for_timeout(300);r=pg.locator(".cli",has_text="Bianchi");r.get_by_text("Elimina").click();r.get_by_text("Elimino tutto?").click();pg.wait_for_timeout(500);print("dopo Elimina:",pg.locator(".cli .go").all_inner_texts(),os.listdir(D+"/clienti"))
   srv.terminate();srv.wait();srv,u2=start("--cliente","Verdi");pg.keyboard.press("Escape");pg.wait_for_timeout(4000);print("dopo riavvio:",pg.inner_text("#bar"))
   pg.goto(u2);pg.wait_for_timeout(900);print("--cliente:",pg.inner_text("#bCli"));b.close()

@@ -1,6 +1,6 @@
 import _base
 import sys,time,json,threading,socket,tempfile,random,collections,http.client,copy,re
-import mappalan as m
+import mappalan as m,rete_demo;rete_demo.prepara(m)
 def T(name):print("\n##",name,flush=True)
 def timed(f,lim):
     box=[];t=time.time();th=threading.Thread(target=lambda:box.append(f()),daemon=True);th.start();th.join(lim)

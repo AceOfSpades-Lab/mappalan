@@ -1,6 +1,6 @@
 import _base
 # la seconda lettura nel programma completo: un caso confermato e uno smentito
-import sys,time,tempfile;import mappalan as c
+import sys,time,tempfile;import mappalan as c,rete_demo;rete_demo.prepara(c)
 for smentisce in(False,True):
     d=c.DemoNet();U=d.sw['sw-uffici-p1'][0];Q=c.QBRIDGE+(2,2,1,2,10)
     for j in range(3):

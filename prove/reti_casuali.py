@@ -1,7 +1,7 @@
 """Reti casuali con switch che inoltrano LLDP/CDP, telefoni con PC dietro, portatili, AP, doppioni CDP."""
 import _base
 import sys,random,time,importlib.util,collections
-sp=importlib.util.spec_from_file_location("c",sys.argv[1]);c=importlib.util.module_from_spec(sp);sp.loader.exec_module(c)
+sp=importlib.util.spec_from_file_location("c",sys.argv[1]);c=importlib.util.module_from_spec(sp);sp.loader.exec_module(c);import rete_demo;rete_demo.prepara(c)
 c.LLDP=c.O('1.0.8802.1.1.2.1');c.CDP=c.O('1.3.6.1.4.1.9.9.23.1.2.1.1');SW=0;R=int(sys.argv[2]);bad=0;ghost=0;shown=0
 for seed in range(R):
     r=random.Random(seed);d=c.DemoNet.__new__(c.DemoNet);d.t0=d.flap=time.time();d.edges=[];d.sw={};d.h={};d.dumb=set();cap={};free={}

@@ -8,16 +8,16 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 
 ## File
 
-- `sorgenti/core.py`: motore SNMP, topologia, server web, rete demo. Qui sta `VERSION`.
+- `sorgenti/core.py`: motore SNMP, topologia, server web. Qui sta `VERSION`.
 - `sorgenti/page.html`: interfaccia (JavaScript e SVG senza librerie). Riporta "Versione X.Y".
 - `sorgenti/avvia.tpl`: modello di `avvia.ps1`. `sorgenti/oui.b85`: produttori dei MAC, compressi.
 - `mappalan.py` e `avvia.ps1` sono **generati** da `python build.py`: non modificarli a mano.
-- `prove/`: prove. `prove/immagini.py` rifà le immagini del README dalla rete demo.
+- `prove/`: prove. `prove/rete_demo.py` contiene la rete inventata e avvia il programma su di essa; `prove/immagini.py` ne ricava le immagini del README.
 
 ## Regole dell'utente
 
 1. **Dopo ogni modifica si pubblica su GitHub** (repository `AceOfSpades-Lab/mappalan`, pubblico), salvo che dica "non caricare". Non si pubblica se le prove falliscono.
-2. **Mai dati di clienti nel repository**: nomi, IP, community, mappe, CSV, immagini di reti vere. File del genere solo in `privato/`, esclusa da git. Le immagini si fanno solo con `--demo`.
+2. **Mai dati di clienti nel repository**: nomi, IP, community, mappe, CSV, immagini di reti vere. File del genere solo in `privato/`, esclusa da git. Le immagini si fanno solo con `prove/rete_demo.py`.
 3. La topologia si ricava **solo** dalla tabella MAC (switch, MAC, porta fisica) degli switch selezionati. Niente LLDP o CDP.
 4. Gli switch si scelgono da un elenco di quelli trovati con SNMP funzionante.
 5. Porte bloccate da STP: fumetto arancione sopra lo switch, con porta e altro capo. Linee gialle tutte dello stesso spessore, dal bordo sotto dello switch, che non passano mai sotto uno switch né rientrano in quello di partenza.
@@ -26,6 +26,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 8. Clic su una porta: popup con VLAN untagged e tagged.
 9. Ogni cliente ha un archivio separato; prima della scelta non si interroga nulla in rete.
 10. Non chiedere mai password o token. Incollare tabelle ARP o leggere SNMP dal firewall: accantonato per prudenza, non proporlo come attivo.
+11. **Programma autonomo, senza dati finti**: niente rete demo, pulsanti demo o nomi inventati in `sorgenti/`. Stanno solo in `prove/`.
 
 ## Pubblicare
 
@@ -47,6 +48,6 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Stato (28 dicembre 2026)
 
-- Pubblicata la 3.8. Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.9 (rete demo tolta dal programma). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (HP, MikroTik, Cisco).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

@@ -1,5 +1,5 @@
 import _base
-import sys,time,tempfile,threading;import mappalan as m
+import sys,time,tempfile,threading;import mappalan as m,rete_demo;rete_demo.prepara(m)
 from playwright.sync_api import sync_playwright
 assert m.port_list(bytes([0x80,0x01]))==[1,16] and m.ranges([1,2,3,7,9,10])=="1-3, 7, 9, 10",m.ranges([1,2,3,7,9,10])
 d=m.DemoNet();x=d.mibs["192.168.10.5"]

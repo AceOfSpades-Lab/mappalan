@@ -2,7 +2,7 @@ import _base
 import subprocess,sys,shutil,os
 from playwright.sync_api import sync_playwright
 shutil.rmtree(_base.TMP+"/sh",1);os.makedirs(_base.TMP+"/sh")
-srv=subprocess.Popen([sys.executable,_base.PROGRAMMA,"--no-browser","--dati",_base.TMP+"/sh/d.json","--port","8095","--demo"],stdout=subprocess.PIPE,text=True);U=srv.stdout.readline().split("su ")[1].split()[0]
+srv=subprocess.Popen([sys.executable,_base.RETE_DEMO,"--no-browser","--dati",_base.TMP+"/sh/d.json","--port","8095"],stdout=subprocess.PIPE,text=True);U=srv.stdout.readline().split("su ")[1].split()[0]
 try:
  with sync_playwright() as p:
   b=p.chromium.launch(**_base.CHROME);pg=b.new_page(viewport=dict(width=1360,height=800),device_scale_factor=1.5,color_scheme="light");pg.on("pageerror",lambda e:print("PAGEERR",e))
