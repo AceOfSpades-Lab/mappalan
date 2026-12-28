@@ -22,7 +22,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 4. Gli switch si scelgono da un elenco di quelli trovati con SNMP funzionante.
 5. Porte bloccate da STP: fumetto arancione sopra lo switch, con porta e altro capo. Linee gialle tutte dello stesso spessore, dal bordo sotto dello switch, che non passano mai sotto uno switch né rientrano in quello di partenza. **Tutte le linee, di ogni colore, sono squadrate**: solo tratti orizzontali e verticali, angoli vivi.
 6. Le porte sono disegnate nell'ordine del frontale vero, non in quello SNMP.
-7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch solo i suoi.
+7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch solo i suoi. Con più di 250 apparati la mappa si apre con tutti i dispositivi chiusi, anche quelli della radice.
 8. Clic su una porta: popup con VLAN untagged e tagged. **Primo clic su uno switch**: solo selezione e dettagli. **Secondo clic sullo stesso switch**: si ingrandisce al centro con i nomi dentro le porte; un altro clic e tutto torna come prima.
 9. Ogni cliente ha un archivio separato; prima della scelta non si interroga nulla in rete.
 10. Non chiedere mai password o token. Incollare tabelle ARP o leggere SNMP dal firewall: accantonato per prudenza, non proporlo come attivo.
@@ -52,6 +52,6 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Stato (28 dicembre 2026)
 
-- Pubblicata la 3.18 (lo switch si ingrandisce al secondo clic). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.19 (rete grande: anche la radice parte chiusa). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

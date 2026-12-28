@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.18"
+VERSION = "3.19"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2671,7 +2671,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.18">MappaLAN</h1>
+ <h1 title="Versione 3.19">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -3235,7 +3235,7 @@ let timer,busy=null;
 function tick(){return busy=(busy||Promise.resolve()).then(load)}
 async function load(){clearTimeout(timer);try{const r=await fetch("/api/state?rev="+S.rev);if(r.status===403)throw 403;if(!r.ok)throw 0;const d=await r.json(),fresh=!!d.nodes||JSON.stringify([d.stp,d.oper])!==JSON.stringify([S.stp,S.oper]);if(tick.off){tick.off=false;note=""}
   const news=S.loaded&&d.cid===S.cid&&d.found_at&&d.found_at!==S.found_at&&!d.scan.error;Object.assign(S,d);S.loaded=true;if(news)openPick();$("#bCli").hidden=!S.opened;$("#bCli").textContent=S.client||"Mappa precedente";if(!S.opened&&!dc.open)openCli();
-  if(!dragging){if(fresh){if(!fitted&&S.nodes.length>250){showHosts=false;flip.clear();flip.add(S.root)}layout();search()}
+  if(!dragging){if(fresh){if(!fitted&&S.nodes.length>250){showHosts=false;flip.clear()}layout();search()}
    draw();if(!fitted&&S.nodes.length){fitted=true;fit()}}
   if(sel&&!N.has(sel))sel=null;
   drawBig();
