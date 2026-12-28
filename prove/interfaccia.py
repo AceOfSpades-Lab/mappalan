@@ -24,7 +24,7 @@ try:
   b=p.chromium.launch(**_base.CHROME);pg=b.new_page(viewport=dict(width=1440,height=900));pg.on("pageerror",lambda e:print("PAGEERR",e))
   pg.goto(U);pg.wait_for_timeout(800);print("pulsante:",pg.inner_text("#scan"))
   # rete vera (UDP)
-  pg.click("#eSet");pg.fill("[name=ranges]","127.0.10.1-30");pg.click("#sGo");pg.wait_for_timeout(500);print("ricerca UDP s",go(pg));pg.wait_for_timeout(600)
+  pg.click("#eSet");pg.fill("#s1","127.0.10.1-30");pg.click("#sGo");pg.wait_for_timeout(500);print("ricerca UDP s",go(pg));pg.wait_for_timeout(600)
   print("elenco aperto:",pg.is_visible("#dPick"),"righe",pg.locator("#pList .pickrow").count(),"|",pg.inner_text("#pGo"))
   pg.click("#pNo")
   # demo

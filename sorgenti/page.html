@@ -60,6 +60,7 @@ dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
 .acts a{color:var(--accent);align-self:center}
 label{display:block;margin:10px 0 3px;color:var(--soft)}
+.many>div{display:flex;gap:6px;margin-bottom:6px}.many input{flex:1;min-width:0}.many button{width:34px;padding:6px 0;flex:none}
 label.chk{color:var(--ink);display:flex;align-items:center}
 table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
 th{text-align:left;font-weight:600;color:var(--soft);position:sticky;top:-14px;background:var(--surface);padding:5px 6px 5px 0}
@@ -96,7 +97,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.14">MappaLAN</h1>
+ <h1 title="Versione 3.15">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -126,13 +127,13 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </aside>
 <dialog id="dlg"><form method="dialog" id="fSet">
  <h2>Impostazioni</h2>
- <label for="s1">Indirizzi da analizzare</label><input id="s1" name="ranges" placeholder="192.168.1.0/24, 10.0.0.10-50">
- <p class="hint">Includi gli indirizzi di gestione degli switch, anche se stanno su un'altra rete.</p>
- <div class="two"><div><label for="s2">Community SNMP (sola lettura)</label><input id="s2" name="communities" autocomplete="off"></div>
+ <label for="s1">Indirizzi da analizzare</label><input type="hidden" name="ranges"><div class="many" id="mRanges"></div>
+ <p class="hint">Una rete per riga, per esempio 192.168.1.0/24 o 10.0.0.10-50: con + ne aggiungi altre. Includi gli indirizzi di gestione degli switch, anche se stanno su un'altra rete.</p>
+ <div class="two"><div><label for="s2">Community SNMP (sola lettura)</label><input type="hidden" name="communities"><div class="many" id="mComm"></div></div>
  <div><label for="s3">Versione SNMP</label><select id="s3" name="version"><option value="2c">v2c</option><option value="1">v1</option></select></div>
  <div><label for="s4">Controllo stato ogni (secondi)</label><input id="s4" name="interval" type="number" min="5" max="3600"></div>
  <div><label for="s5">Aggiorna la mappa ogni (minuti)</label><input id="s5" name="rescan" type="number" min="0" max="10080"></div></div>
- <p class="hint">Più community vanno separate da virgole. Con 0 minuti l'aggiornamento resta manuale.</p>
+ <p class="hint">Con più community, su ogni switch uso quella che funziona. Con 0 minuti l'aggiornamento resta manuale.</p>
  <label class="chk"><input type="checkbox" name="identify">Cerca l'IP degli switch con SNMP spento</label>
  <p class="hint">Apre la pagina iniziale e controlla alcune porte dei dispositivi sospetti, senza tentare accessi.</p>
  <details id="dg"><summary>Diagnosi di uno switch</summary>
@@ -627,7 +628,15 @@ $("#theme").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"
 document.documentElement.dataset.theme=store.get("theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");
 $("#tTraf").setAttribute("aria-pressed",showTraffic);
 const F=$("#fSet"),dlg=$("#dlg");
-function openSet(){const s=S.settings;for(const k of["ranges","communities","version","interval","rescan"])F.elements[k].value=s[k];for(const[k,v]of Object.entries(s.smtp))k==="on"?F.elements.on.checked=v:F.elements[k].value=v;F.elements.identify.checked=s.identify;F.elements.smtp_password.value="";$("#sErr").textContent="";dlg.showModal()}
+/* elenchi con una riga per valore: + aggiunge una riga, − la toglie. Il campo nascosto li tiene separati da virgole */
+const MANY={ranges:{box:"#mRanges",id:"s1",what:"Rete",ph:"192.168.1.0/24",cut:t=>t.replace(/\s*-\s*/g,"-").split(/[\s,;]+/)},communities:{box:"#mComm",id:"s2",what:"Community",ph:"public",cut:t=>t.split(",")}};
+function many(k,rows,at){const m=MANY[k],box=$(m.box);if(!rows.length)rows=[""];
+ const read=()=>[...box.querySelectorAll("input")].map(i=>i.value),sync=()=>{F.elements[k].value=[...new Set(read().flatMap(m.cut).map(t=>t.trim()).filter(Boolean))].join(", ")};
+ box.replaceChildren(...rows.map((t,i)=>el("div",{},el("input",{id:i?m.id+"_"+i:m.id,value:t,placeholder:i?"":m.ph,autocomplete:"off",spellcheck:false,"aria-label":m.what+" "+(i+1),on:{input:sync}}),
+  rows.length>1?el("button",{type:"button",textContent:"−",title:"Togli","aria-label":"Togli "+m.what.toLowerCase()+" "+(i+1),on:{click:()=>{const r=read();r.splice(i,1);many(k,r,Math.min(i,r.length-1))}}}):"",
+  i===rows.length-1?el("button",{type:"button",textContent:"+",title:"Aggiungi","aria-label":"Aggiungi "+m.what.toLowerCase(),on:{click:()=>many(k,[...read(),""],rows.length)}}):"")));
+ sync();if(at!=null)box.querySelectorAll("input")[at].focus()}
+function openSet(){const s=S.settings;for(const k of["ranges","communities","version","interval","rescan"])F.elements[k].value=s[k];for(const[k,v]of Object.entries(s.smtp))k==="on"?F.elements.on.checked=v:F.elements[k].value=v;F.elements.identify.checked=s.identify;F.elements.smtp_password.value="";for(const k in MANY)many(k,MANY[k].cut(s[k]).map(t=>t.trim()).filter(Boolean));$("#sErr").textContent="";dlg.showModal()}
 function diag(ip){openSet();$("#dg").open=true;$("#dOut").hidden=true;$("#dIp").value=ip;if(ip)$("#dGo").click();else $("#dIp").focus()}
 $("#dGo").onclick=async()=>{const o=$("#dOut");o.hidden=false;o.textContent="Controllo in corso, può richiedere fino a un minuto.";$("#dGo").disabled=true;try{const v=k=>F.elements[k].value.trim();await api("settings",{ranges:v("ranges"),communities:v("communities"),version:v("version")});o.textContent=(await api("diag",{ip:$("#dIp").value})).text}catch(e){o.textContent=e.message}$("#dGo").disabled=false};
 $("#dIp").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("#dGo").click()}});
