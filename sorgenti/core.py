@@ -20,8 +20,8 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.10"
-MAP_FORMAT = 5           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
+VERSION = "3.11"
+MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
 
@@ -502,9 +502,12 @@ def collect(net, ip, comm):
                            oper=cols["oper"].get(i) or 0, admin=cols["admin"].get(i) or 0,
                            mac=mac_of(cols["mac"].get(i)))
 
-    for k in col(IPAD):
+    for k, v in col(IPAD).items():
         a = quad(k)
         if a:
+            if a == ip and isinstance(v, int):        # il MAC dell'interfaccia su cui sta l'IP di gestione
+                m = d["ifs"].get(v, {}).get("mac")
+                d["mgmt"] = m if good_mac(m) else None
             if not a.startswith("127.") and a not in d["ips"]:
                 d["ips"].append(a)
     for k, v in col(ARPT).items():
@@ -860,21 +863,23 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
 
     # --- 1. quale porta di A vede lo switch B
     seen, ports_to = {a: {} for a in sw}, {}
+    spread = collections.Counter(m for d in sw.values() for m in d["fdb"] if by_mac.get(m) in sw)
     for a, da in sw.items():
-        votes, main, via = collections.defaultdict(collections.Counter), {}, collections.defaultdict(set)
+        votes, known, via = collections.defaultdict(collections.Counter), {}, collections.defaultdict(set)
         for m, (p, _) in da["fdb"].items():
             b = by_mac.get(m)
             if b in sw and b != a:
                 # il MAC base e quello dell'IP di gestione contano piu' di quelli delle singole porte
                 votes[b][p] += 3 if m == sw[b]["bridge"] or m == ip_mac.get(sw[b]["ip"]) else 1
                 via[p].add(b)
-                if m == ip_mac.get(sw[b]["ip"]):
-                    main[b] = p
+                known[b, p] = max(known.get((b, p), (False, 0, False)),
+                                  (m == sw[b].get("mgmt"), spread[m], m == ip_mac.get(sw[b]["ip"])))
         for b, c in votes.items():
             # Due switch possono avere un cavo per ogni rete (bridge o VLAN separati) e vedersi quindi su piu' porte.
-            # Per l'albero vale la rete di gestione, comune a tutti: la porta del MAC di gestione, altrimenti quella
-            # da cui si vedono piu' switch. Mescolare le reti collegherebbe porte che non stanno sullo stesso cavo.
-            seen[a][b] = main.get(b) or max(sorted(c), key=lambda p: (len(via[p]), c[p]))
+            # Per l'albero vale la rete di gestione, comune a tutti: la porta del MAC di gestione dichiarato da B, altrimenti
+            # del suo MAC visto da piu' switch (l'ARP puo' mancare o indicarne un altro); a parita', quella da cui si
+            # vedono piu' switch. Mescolare le reti collegherebbe porte che non stanno sullo stesso cavo.
+            seen[a][b] = max(sorted(c), key=lambda p: (known[b, p], len(via[p]), c[p]))
         ports_to[a] = {b: set(c) for b, c in votes.items()}
 
     # --- 2. radice: il MAC visto da piu' switch (di norma il PC che esegue la scansione)

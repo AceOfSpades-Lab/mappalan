@@ -2,7 +2,7 @@
 import _base
 import collections, importlib.util, random, sys
 sp = importlib.util.spec_from_file_location("c", sys.argv[1]); c = importlib.util.module_from_spec(sp); sp.loader.exec_module(c)
-R = int(sys.argv[2]); bad = extra = 0
+R = int(sys.argv[2]); arps = next((x for x in sys.argv if x in ("parte", "no")), "si"); bad = extra = 0
 for seed in range(R):
     r = random.Random(seed); n = r.randint(3, 9); port = collections.Counter(); own = {}
     mac = lambda: "02:" + ":".join("%02x" % r.randrange(256) for _ in range(5))
@@ -50,7 +50,13 @@ for seed in range(R):
                  ips=["10.0.0.%d" % (s + 1)], pvid={}, bridge=main[s], macs=own[s], switch=True, lag={}, hw=None, fdb=fdb[s],
                  ifs={p: dict(descr="", name=str(p), alias="", type=6, speed=10**9, oper=1, admin=1, mac=None) for p in range(1, port[s] + 1)})
             for s in range(n)]
-    ns, ls = c.build_topology(devs, {"10.0.0.%d" % (s + 1): main[s] for s in main}, set(), {}, None, r.choice(pc))
+    # l'ARP degli switch puo' mancare, e il MAC di base puo' essere quello di una porta qualsiasi
+    arp = {"10.0.0.%d" % (s + 1): main[s] for s in main if arps == "si" or arps == "parte" and r.random() < .5}
+    if arps != "si":
+        for d in devs:
+            d["bridge"] = r.choice(d["macs"])
+            d["mgmt"] = main[int(d["name"][1:])]           # dichiarato dallo switch, letto da ipAddrTable
+    ns, ls = c.build_topology(devs, arp, set(), {}, None, r.choice(pc))
     num = {i: int(v["name"][1:]) for i, v in ns.items() if v["type"] == "switch"}
     got = {frozenset([(num[l["a"]], l["ap"]), (num[l["b"]], l["bp"])]) for l in ls if l["a"] in num and l["b"] in num}
     exp = {frozenset([(a, p), (b, q)]) for a, p, b, q in one["e"] + sep}
