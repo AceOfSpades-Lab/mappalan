@@ -43,11 +43,12 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 - SNMP scritto a mano, v1 e v2c; della v3 si rileva solo la presenza.
 - Sugli HP la tabella MAC riporta il FID, non la VLAN: si converte con dot1qVlanFdbId.
 - "Switch non gestito" fra due switch: attenzione ai falsi dovuti a dispositivi che si spostano. Ci sono filtri e una seconda lettura dopo 20 secondi (`_confirm`).
+- Due switch possono avere un cavo per ogni rete (bridge separati sui MikroTik, VLAN su porte diverse) e vedersi su piu' porte: l'albero segue la rete di gestione, gli altri sono "secondi cavi" (`second`). Prova: `reti_separate`.
 - Gli apparati possono mandare valori anomali: usare `nums()` per i numeri e `quad()` per gli IP.
 - Sicurezza della pagina: chiave nel collegamento che diventa cookie, controllo di Host e dell'intestazione `X-MappaLAN`, nessun `innerHTML`.
 
 ## Stato (28 dicembre 2026)
 
-- Pubblicata la 3.9 (rete demo tolta dal programma). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.10 (secondi cavi e reti separate fra gli stessi switch). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (HP, MikroTik, Cisco).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

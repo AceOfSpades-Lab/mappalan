@@ -5,7 +5,7 @@ import os, subprocess, sys, time
 P = _base.PROGRAMMA
 PROVE = {   # nome: (argomenti, testi che devono comparire)
     "reti_casuali": ([P, "100"], []), "reti_casuali mt stp bcast": ([P, "100", "mt", "stp", "bcast"], []),
-    "selezione_parziale": ([P, "150"], []), "seconda_lettura": ([], ["smentito | errore: no", "non gestiti fra switch: 0"]),
+    "selezione_parziale": ([P, "150"], []), "reti_separate": ([P, "300"], []), "seconda_lettura": ([], ["smentito | errore: no", "non gestiti fra switch: 0"]),
     "udp_difficile": ([P, "0.15"], []), "ricerca_snmp": ([], ["nessun SNMP -> None", "mescolati: 0 su 25"]),
     "sicurezza": ([], []), "rete_grande_calcolo": ([], ["attesi 119"]),
     "interfaccia": ([], ["switch sulla mappa"]), "clienti": ([], ["Esc non la chiude: True"]), "vlan": ([], ["chiuso con Esc: True"]),

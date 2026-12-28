@@ -20,8 +20,8 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.9"
-MAP_FORMAT = 4           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
+VERSION = "3.10"
+MAP_FORMAT = 5           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
 
@@ -859,16 +859,23 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
         return mac
 
     # --- 1. quale porta di A vede lo switch B
-    seen = {a: {} for a in sw}
+    seen, ports_to = {a: {} for a in sw}, {}
     for a, da in sw.items():
-        votes = collections.defaultdict(collections.Counter)
+        votes, main, via = collections.defaultdict(collections.Counter), {}, collections.defaultdict(set)
         for m, (p, _) in da["fdb"].items():
             b = by_mac.get(m)
             if b in sw and b != a:
                 # il MAC base e quello dell'IP di gestione contano piu' di quelli delle singole porte
                 votes[b][p] += 3 if m == sw[b]["bridge"] or m == ip_mac.get(sw[b]["ip"]) else 1
+                via[p].add(b)
+                if m == ip_mac.get(sw[b]["ip"]):
+                    main[b] = p
         for b, c in votes.items():
-            seen[a][b] = c.most_common(1)[0][0]
+            # Due switch possono avere un cavo per ogni rete (bridge o VLAN separati) e vedersi quindi su piu' porte.
+            # Per l'albero vale la rete di gestione, comune a tutti: la porta del MAC di gestione, altrimenti quella
+            # da cui si vedono piu' switch. Mescolare le reti collegherebbe porte che non stanno sullo stesso cavo.
+            seen[a][b] = main.get(b) or max(sorted(c), key=lambda p: (len(via[p]), c[p]))
+        ports_to[a] = {b: set(c) for b, c in votes.items()}
 
     # --- 2. radice: il MAC visto da piu' switch (di norma il PC che esegue la scansione)
     count = collections.Counter(m for d in sw.values() for m in set(d["fdb"]) | d["own"])
@@ -876,7 +883,12 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
     if count:
         best = max(count.values())
         smac = ip_mac.get(scanner_ip) or scanner_mac
-        root = smac if count.get(smac, 0) >= 0.6 * best else max(sorted(count), key=lambda m: count[m])
+        # Se il PC sta in una rete separata, qualche switch lo vede da un cavo che porta a un altro switch ma non e'
+        # quello della rete di gestione: in quel caso, e solo in quello, il riferimento e' un altro MAC.
+        aside = {(a, p) for a in sw for c in ports_to[a].values() for p in c} - {(a, p) for a in sw for p in seen[a].values()}
+        apart = {m for a, d in sw.items() for m, (p, _) in d["fdb"].items() if (a, p) in aside}
+        root = smac if count.get(smac, 0) >= 0.6 * best and smac not in apart else \
+            max(sorted(count), key=lambda m: (m not in apart, count[m]))
     up = {}
     for a, d in sw.items():
         if root in d["own"]:
@@ -950,8 +962,32 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
                 tree.join(a, b)
                 seg.join(("p", a, up[a]), ("p", b, up[b]))
 
+    # Secondi cavi fra due switch, per una rete separata: ognuno vede l'altro anche su una porta che l'albero non usa.
+    # Il cavo e' diretto se da quelle due porte non si vede lo stesso apparato (altrimenti in mezzo c'e' altro).
+    second = []
+    used = {a: set(seen[a].values()) | {up[a]} - {None} for a in sw}
+    behind = collections.defaultdict(set)
+    for a, d in sw.items():
+        for m, (p, _) in d["fdb"].items():
+            behind[a, p].add(m)
+    for k, a in enumerate(sorted(sw)):
+        for b in sorted(sw)[k + 1:]:
+            pa, pb = ([p for p in ports_to[x].get(y, ()) if p not in used[x] and sw[x]["lag"].get(p) not in used[x]]
+                      for x, y in ((a, b), (b, a)))
+            if len(pa) != 1 or len(pb) != 1:
+                continue
+            x, y = behind[a, pa[0]], behind[b, pb[0]]
+            if {by_mac.get(m) for m in x} & {by_mac.get(m) for m in y} & (set(sw) - {a, b}) or \
+                    len(x & y) > max(1, 0.1 * min(len(x), len(y))):
+                continue
+            if tree.find(a) != tree.find(b):
+                tree.join(a, b)
+                seg.join(("p", a, pa[0]), ("p", b, pb[0]))
+            else:
+                second.append((a, pa[0], b, pb[0]))
+
     # --- 4. dispositivi finali: la porta di accesso che li vede
-    trunk = {(a, p) for a in sw for p in seen[a].values()}
+    trunk = {(a, p) for a in sw for p in seen[a].values()} | {e for a, p, b, q in second for e in ((a, p), (b, q))}
     for x in list(seg.p):
         if x[0] == "p" and x[1] in sw:
             trunk.add((x[1], x[2]))
@@ -1073,6 +1109,7 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
         vlan_of.setdefault(nid, v)
         c = centre.get((a, p))
         links.append(dict(a=c or a, ap=None if c else p, b=nid, bp=None, via="mac", approx=not c or c in sw))
+    links += [dict(a=a, ap=p, b=b, bp=q, via="mac", approx=False, second=True) for a, p, b, q in second]
     uniq = {}
     for l in links:
         k = tuple(sorted([(l["a"], str(l["ap"])), (l["b"], str(l["bp"]))]))
@@ -1342,6 +1379,8 @@ def pick_root(nodes, links):
     for l in links:
         if (l["a"], l["ap"]) in stop or (l["b"], l["bp"]) in stop:
             continue                                  # cavo di riserva: non conta come percorso
+        if l.get("second"):
+            continue
         adj[l["a"]].add(l["b"])
         adj[l["b"]].add(l["a"])
     cand = [i for i, n in nodes.items() if n["type"] == "switch" and n["snmp"]]
@@ -2538,7 +2577,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.9">MappaLAN</h1>
+ <h1 title="Versione 3.10">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -2700,7 +2739,7 @@ function balloon(n){const all=blockedOf(n);if(!all.length)return null;const rows
  return{rows,head,w:Math.max(tw(head,1),...rows.map(q=>tw(q.port+q.to,1)))*.93+20,h:(rows.length+1)*16+14}}
 /* secondi percorsi non bloccati da questo lato: sotto lo switch, la propria porta e dove arriva */
 function tagsOf(n){return extra.filter(l=>l.a===n.id&&!blockedPort(n.id,l.ap)||l.b===n.id&&!blockedPort(n.id,l.bp)).map(l=>{const me=l.a===n.id,mp=me?l.ap:l.bp,o=N.get(me?l.b:l.a),op=me?l.bp:l.ap;
-  const port=pname(n,mp)||"porta non nota",far=pname(o,op),st=blockedPort(n.id,mp)?"bloccata da STP":blockedPort(o.id,op)?"bloccata all'altro capo":stpOf(n.id,mp)===5&&stpOf(o.id,op)===5?"attiva, da verificare":"";
+  const port=pname(n,mp)||"porta non nota",far=pname(o,op),st=blockedPort(n.id,mp)?"bloccata da STP":blockedPort(o.id,op)?"bloccata all'altro capo":l.second?"secondo cavo, rete separata":stpOf(n.id,mp)===5&&stpOf(o.id,op)===5?"attiva, da verificare":"";
   return{l,port,to:" → "+cut(title(o),32)+(far?" ("+far+")":""),st,mp}}).sort((x,y)=>cmp(x.port,y.port))}
 function rowY(p,l,id){const k=p.tags.findIndex(t=>t.l===l);if(k>=0)return p.cy+p.h/2+13+k*17;
  const i=l.a===id?l.ap:l.bp,j=p.b?p.b.rows.findIndex(q=>q.i===i||q.lag===i):-1;return j<0?p.cy:p.cy-p.h/2-p.b.h+10+(j+1)*16}
@@ -2769,8 +2808,9 @@ function layout(){
  const order=[S.root,...S.nodes.filter(isBox).map(n=>n.id),...S.nodes.filter(n=>net(n)&&adj.get(n.id).length).map(n=>n.id),...S.nodes.filter(n=>adj.get(n.id).length).map(n=>n.id)].filter(x=>N.has(x));
  const seen=new Set();
  for(const r of order){if(seen.has(r))continue;seen.add(r);roots.push(r);const q=[r];
+  /* i secondi cavi di una rete separata non fanno mai parte dell'albero, se c'e' quello principale */
   /* prima l'ossatura certa e non bloccata fra switch gestiti, poi il resto, per ultime le posizioni solo probabili */
-  for(const ok of[l=>!l.approx&&own(l.a)&&own(l.b)&&!blockedLink(l),l=>!l.approx&&!blockedLink(l),l=>!l.approx,()=>true])for(const x of q)for(const[y,l,xp,yp]of adj.get(x)){if(seen.has(y)||!ok(l))continue;seen.add(y);used.add(l);parent.set(y,{id:x,l,pp:xp,cp:yp});(kids.get(x)||kids.set(x,[]).get(x)).push(y);q.push(y)}}
+  for(const ok of[l=>!l.approx&&own(l.a)&&own(l.b)&&!blockedLink(l)&&!l.second,l=>!l.approx&&!blockedLink(l)&&!l.second,l=>!l.approx&&!l.second,()=>true])for(const x of q)for(const[y,l,xp,yp]of adj.get(x)){if(seen.has(y)||!ok(l))continue;seen.add(y);used.add(l);parent.set(y,{id:x,l,pp:xp,cp:yp});(kids.get(x)||kids.set(x,[]).get(x)).push(y);q.push(y)}}
  const lost=S.nodes.filter(n=>!seen.has(n.id));
  if(lost.length){N.set("?",{id:"?",type:"cloud",name:"Posizione non determinata",ip:"",macs:[],ips:[],ports:[],descr:"Rispondono, ma nessuno switch SNMP indica la porta a cui sono collegati."});
   roots.push("?");kids.set("?",lost.map(n=>n.id));lost.forEach(n=>parent.set(n.id,{id:"?",l:{approx:true},pp:null,cp:null}))}
@@ -2814,7 +2854,7 @@ function draw(){
   L.append(nodeG(id,p,hs.has(id)))}
  const twins={};for(const l of extra){const a=pos.get(l.a),b=pos.get(l.b);if(!a||!b)continue;const s=wireStyle(l),pk=[l.a,l.b].sort().join(),bow=70+45*(twins[pk]=(twins[pk]??-1)+1);
   const ya=rowY(a,l,l.a),yb=rowY(b,l,l.b);
-  X.append(sv("path",{d:`M${a.x} ${ya}C${a.x-bow} ${ya} ${b.x-bow} ${yb} ${b.x} ${yb}`,fill:"none",stroke:"var(--warn)","stroke-width":s.w,"stroke-dasharray":"7 4","data-extra":1}));
+  X.append(sv("path",{d:`M${a.x} ${ya}C${a.x-bow} ${ya} ${b.x-bow} ${yb} ${b.x} ${yb}`,fill:"none",stroke:l.second?"var(--accent)":"var(--warn)","stroke-width":s.w,"stroke-dasharray":"7 4","data-extra":1}));
   for(const[x,y]of[[a.x,ya],[b.x,yb]])T.append(sv("circle",{cx:x,cy:y,r:3.5,fill:"var(--warn)"}))}
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of pos.values()){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x+p.w+(p.b?40:0));y0=Math.min(y0,p.cy-p.h/2-(p.up||0));y1=Math.max(y1,p.cy+p.h/2+(p.dn||0)+(p.b?30:0))}
  const m=$('#view [data-stp]')?32:0;bounds=pos.size?{x:x0-m,y:y0-m,w:x1-x0+2*m,h:y1-y0+2*m}:null;move();
@@ -2838,8 +2878,8 @@ function nodeG(id,p,hit){
   const t=sv("text",{x:25,y:16.5,"font-size":13,fill:st(id)==="down"?"var(--down)":"var(--ink)","font-weight":n.type==="host"?400:600},cut(title(n),34));
   if(n.ip&&n.ip!==title(n))t.append(sv("tspan",{dx:8,fill:hit?"var(--ink)":"var(--soft)","font-weight":400},n.ip));
   if(guessText(n))t.append(sv("tspan",{dx:8,fill:hit?"var(--ink)":"var(--accent)","font-weight":400},guessText(n)));g.append(t)}
- if(p.tags?.length){g.append(sv("rect",{y:p.h+2,width:p.w,height:p.dn-2,rx:4,fill:"var(--surface)",stroke:"var(--warn)","stroke-width":1}));
-  p.tags.forEach((t,i)=>{const e=sv("text",{x:11,y:p.h+17+i*17,"font-size":12,fill:"var(--ink)","data-tag":1});e.append(sv("tspan",{"font-weight":700},t.port),sv("tspan",{},t.to));if(t.st)e.append(sv("tspan",{fill:t.st.startsWith("attiva")?"var(--down)":"var(--warn)","font-weight":600}," · "+t.st));g.append(e)})}
+ if(p.tags?.length){g.append(sv("rect",{y:p.h+2,width:p.w,height:p.dn-2,rx:4,fill:"var(--surface)",stroke:p.tags.every(t=>t.l.second)?"var(--accent)":"var(--warn)","stroke-width":1}));
+  p.tags.forEach((t,i)=>{const e=sv("text",{x:11,y:p.h+17+i*17,"font-size":12,fill:"var(--ink)","data-tag":1});e.append(sv("tspan",{"font-weight":700},t.port),sv("tspan",{},t.to));if(t.st)e.append(sv("tspan",{fill:t.st.startsWith("attiva")?"var(--down)":t.st.startsWith("secondo")?"var(--accent)":"var(--warn)","font-weight":600}," · "+t.st));g.append(e)})}
  if(p.b){const e=sv("g",{"data-balloon":1}),t0=-p.b.h;e.append(sv("path",{d:`M4 ${t0}H${p.b.w-4}a4 4 0 0 1 4 4V-12a4 4 0 0 1 -4 4H26L20 -2L14 -8H4a4 4 0 0 1 -4 -4V${t0+4}a4 4 0 0 1 4 -4Z`,fill:"var(--block)"}),
    sv("text",{x:9,y:t0+14,"font-size":12,"font-weight":700,fill:"#231a08"},p.b.head));
   p.b.rows.forEach((q,i)=>{const t=sv("text",{x:11,y:t0+14+(i+1)*16,"font-size":12,fill:"#231a08"});t.append(sv("tspan",{"font-weight":700},q.port),sv("tspan",{},q.to));e.append(t)});g.append(e)}

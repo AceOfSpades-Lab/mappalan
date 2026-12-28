@@ -20,8 +20,8 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.9"
-MAP_FORMAT = 4           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
+VERSION = "3.10"
+MAP_FORMAT = 5           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
 
@@ -859,16 +859,23 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
         return mac
 
     # --- 1. quale porta di A vede lo switch B
-    seen = {a: {} for a in sw}
+    seen, ports_to = {a: {} for a in sw}, {}
     for a, da in sw.items():
-        votes = collections.defaultdict(collections.Counter)
+        votes, main, via = collections.defaultdict(collections.Counter), {}, collections.defaultdict(set)
         for m, (p, _) in da["fdb"].items():
             b = by_mac.get(m)
             if b in sw and b != a:
                 # il MAC base e quello dell'IP di gestione contano piu' di quelli delle singole porte
                 votes[b][p] += 3 if m == sw[b]["bridge"] or m == ip_mac.get(sw[b]["ip"]) else 1
+                via[p].add(b)
+                if m == ip_mac.get(sw[b]["ip"]):
+                    main[b] = p
         for b, c in votes.items():
-            seen[a][b] = c.most_common(1)[0][0]
+            # Due switch possono avere un cavo per ogni rete (bridge o VLAN separati) e vedersi quindi su piu' porte.
+            # Per l'albero vale la rete di gestione, comune a tutti: la porta del MAC di gestione, altrimenti quella
+            # da cui si vedono piu' switch. Mescolare le reti collegherebbe porte che non stanno sullo stesso cavo.
+            seen[a][b] = main.get(b) or max(sorted(c), key=lambda p: (len(via[p]), c[p]))
+        ports_to[a] = {b: set(c) for b, c in votes.items()}
 
     # --- 2. radice: il MAC visto da piu' switch (di norma il PC che esegue la scansione)
     count = collections.Counter(m for d in sw.values() for m in set(d["fdb"]) | d["own"])
@@ -876,7 +883,12 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
     if count:
         best = max(count.values())
         smac = ip_mac.get(scanner_ip) or scanner_mac
-        root = smac if count.get(smac, 0) >= 0.6 * best else max(sorted(count), key=lambda m: count[m])
+        # Se il PC sta in una rete separata, qualche switch lo vede da un cavo che porta a un altro switch ma non e'
+        # quello della rete di gestione: in quel caso, e solo in quello, il riferimento e' un altro MAC.
+        aside = {(a, p) for a in sw for c in ports_to[a].values() for p in c} - {(a, p) for a in sw for p in seen[a].values()}
+        apart = {m for a, d in sw.items() for m, (p, _) in d["fdb"].items() if (a, p) in aside}
+        root = smac if count.get(smac, 0) >= 0.6 * best and smac not in apart else \
+            max(sorted(count), key=lambda m: (m not in apart, count[m]))
     up = {}
     for a, d in sw.items():
         if root in d["own"]:
@@ -950,8 +962,32 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
                 tree.join(a, b)
                 seg.join(("p", a, up[a]), ("p", b, up[b]))
 
+    # Secondi cavi fra due switch, per una rete separata: ognuno vede l'altro anche su una porta che l'albero non usa.
+    # Il cavo e' diretto se da quelle due porte non si vede lo stesso apparato (altrimenti in mezzo c'e' altro).
+    second = []
+    used = {a: set(seen[a].values()) | {up[a]} - {None} for a in sw}
+    behind = collections.defaultdict(set)
+    for a, d in sw.items():
+        for m, (p, _) in d["fdb"].items():
+            behind[a, p].add(m)
+    for k, a in enumerate(sorted(sw)):
+        for b in sorted(sw)[k + 1:]:
+            pa, pb = ([p for p in ports_to[x].get(y, ()) if p not in used[x] and sw[x]["lag"].get(p) not in used[x]]
+                      for x, y in ((a, b), (b, a)))
+            if len(pa) != 1 or len(pb) != 1:
+                continue
+            x, y = behind[a, pa[0]], behind[b, pb[0]]
+            if {by_mac.get(m) for m in x} & {by_mac.get(m) for m in y} & (set(sw) - {a, b}) or \
+                    len(x & y) > max(1, 0.1 * min(len(x), len(y))):
+                continue
+            if tree.find(a) != tree.find(b):
+                tree.join(a, b)
+                seg.join(("p", a, pa[0]), ("p", b, pb[0]))
+            else:
+                second.append((a, pa[0], b, pb[0]))
+
     # --- 4. dispositivi finali: la porta di accesso che li vede
-    trunk = {(a, p) for a in sw for p in seen[a].values()}
+    trunk = {(a, p) for a in sw for p in seen[a].values()} | {e for a, p, b, q in second for e in ((a, p), (b, q))}
     for x in list(seg.p):
         if x[0] == "p" and x[1] in sw:
             trunk.add((x[1], x[2]))
@@ -1073,6 +1109,7 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
         vlan_of.setdefault(nid, v)
         c = centre.get((a, p))
         links.append(dict(a=c or a, ap=None if c else p, b=nid, bp=None, via="mac", approx=not c or c in sw))
+    links += [dict(a=a, ap=p, b=b, bp=q, via="mac", approx=False, second=True) for a, p, b, q in second]
     uniq = {}
     for l in links:
         k = tuple(sorted([(l["a"], str(l["ap"])), (l["b"], str(l["bp"]))]))
@@ -1342,6 +1379,8 @@ def pick_root(nodes, links):
     for l in links:
         if (l["a"], l["ap"]) in stop or (l["b"], l["bp"]) in stop:
             continue                                  # cavo di riserva: non conta come percorso
+        if l.get("second"):
+            continue
         adj[l["a"]].add(l["b"])
         adj[l["b"]].add(l["a"])
     cand = [i for i, n in nodes.items() if n["type"] == "switch" and n["snmp"]]
