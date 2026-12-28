@@ -2,7 +2,7 @@
 # Richiede GitHub CLI gia' collegata (gh auth login).
 & {
     $repo = 'AceOfSpades-Lab/mappalan'
-    $files = '.gitignore', 'README.md', 'pubblica.ps1', 'mappalan.py', 'avvia.ps1'
+    $files = 'immagini/mappa.png', 'immagini/vlan-porta.png', 'immagini/scelta-switch.png', 'immagini/tabella-mac.png', 'immagini/mappa-scura.png', '.gitignore', 'README.md', 'pubblica.ps1', 'mappalan.py', 'avvia.ps1'
     if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { Write-Host 'Manca GitHub CLI (gh).' -ForegroundColor Red; return }
     $down = Join-Path $HOME 'Downloads'
     try { $x = (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path; if ($x) { $down = $x } } catch { }

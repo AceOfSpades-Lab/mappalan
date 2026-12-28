@@ -2,6 +2,8 @@
 
 Mappa la topologia fisica di una rete locale leggendo via SNMP la tabella MAC degli switch che scegli.
 
+![Mappa della rete con switch, dispositivi e cavi bloccati da Spanning Tree](immagini/mappa.png)
+
 ## Avvio su Windows a 64 bit
 
 In PowerShell, senza diritti di amministratore:
@@ -10,7 +12,7 @@ In PowerShell, senza diritti di amministratore:
 irm https://raw.githubusercontent.com/AceOfSpades-Lab/mappalan/main/avvia.ps1 | iex
 ```
 
-Al primo avvio scarica Python da python.org (circa 11 MB) e ne controlla la firma. Non installa nulla: programma, mappa e impostazioni stanno in `%LOCALAPPDATA%\MappaLAN`.
+Al primo avvio scarica Python da python.org (circa 12 MB). Di programma e Python controlla l'impronta SHA-256 prima di usarli. Non installa nulla: programma, mappe e impostazioni stanno in `%LOCALAPPDATA%\MappaLAN`.
 
 Per non lasciare nulla sul PC, chiudendo poi con Ctrl+C:
 
@@ -18,7 +20,9 @@ Per non lasciare nulla sul PC, chiudendo poi con Ctrl+C:
 $env:MAPPALAN_TEMP = 1; irm https://raw.githubusercontent.com/AceOfSpades-Lab/mappalan/main/avvia.ps1 | iex
 ```
 
-Per usare una versione precisa: `$env:MAPPALAN_REF = 'v3.0'` prima del comando.
+Per usare un'altra versione: `$env:MAPPALAN_REF = 'v3.6'` prima del comando (senza controllo dell'impronta).
+
+Per eseguire sempre e solo una versione che hai già verificato, metti nel collegamento il codice del commit al posto di `main`: quel contenuto non può più cambiare.
 
 ## Avvio con Python già installato
 
@@ -31,8 +35,34 @@ Richiede Python 3.8 o successivo, nessuna dipendenza.
 
 ## Uso
 
+0. **Scegli il cliente** o creane uno: ognuno ha mappa, indirizzi e community separati. Finché non scegli, il programma non interroga nulla. "Usa senza salvare" non lascia dati sul disco.
 1. **Impostazioni**: indirizzi da analizzare e community SNMP (v1 o v2c, sola lettura).
 2. **Cerca switch**, poi seleziona quelli da usare.
 3. **Crea la mappa**. In **Tabella MAC** trovi i dati da cui è ricavata.
+4. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch apre solo i suoi. Clic su una porta per le sue VLAN.
 
-Usalo solo su reti che amministri. Il file `mappalan_dati.json` contiene la community in chiaro: non pubblicarlo.
+## Immagini
+
+Tutte le immagini vengono dalla rete simulata (`--demo`).
+
+**VLAN di una porta**: clic sul nome della porta per vedere VLAN untagged e tagged.
+
+![Riquadro con le VLAN di una porta](immagini/vlan-porta.png)
+
+**Scelta degli switch** trovati con SNMP funzionante.
+
+![Elenco degli switch trovati](immagini/scelta-switch.png)
+
+**Tabella MAC**: i dati da cui nasce la mappa, esportabili in CSV.
+
+![Tabella MAC di uno switch](immagini/tabella-mac.png)
+
+**Tema scuro**
+
+![Mappa con il tema scuro](immagini/mappa-scura.png)
+
+## Avvertenze
+
+Usalo solo su reti che amministri. Il file `mappalan_dati.json` e la cartella `clienti` contengono le community in chiaro: non pubblicarli.
+
+La pagina si apre solo dal collegamento completo mostrato nella finestra del programma, che cambia a ogni avvio: così gli altri utenti dello stesso PC non vedono mappa e community.
