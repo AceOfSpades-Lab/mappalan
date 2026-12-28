@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.13"
+VERSION = "3.14"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -604,6 +604,7 @@ def collect(net, ip, comm):
     d["bports"] = {i: p for p, i in port_if.items()} or {i: i for i in d["stp"]}
     for p, v in nums(QBRIDGE + (4, 5, 1, 1)).items():
         d["pvid"][to_if(p)] = v
+    fix_vlans(d)
 
     d["switch"] = bool(d["fdb"]) or bool(port_if and d["bridge"]) or (
         len(phys) >= 5 and bool(d["services"] & 2 or re.search(r"switch", d["descr"], re.I)))
@@ -679,6 +680,21 @@ def vlan_config(d, col, to_port):
             nat = native.get(i)
             d["untag"][i] = [nat] if nat else []
             d["tag"][i] = sorted(on - {nat})
+
+
+def fix_vlans(d):
+    """Alcuni switch (HP 1820) mandano le porte tagged al posto delle untagged. Lo rivela il PVID, che di norma e' l'unica
+    VLAN untagged della porta: se torna solo scambiando i due elenchi, si scambiano."""
+    tag, untag = d["tag"], d["untag"]
+    ports = [i for i in set(tag) | set(untag) if d["pvid"].get(i)]
+    right = [i for i in ports if untag.get(i) == [d["pvid"][i]]]
+    wrong = [i for i in ports if tag.get(i) == [d["pvid"][i]]]
+    if len(wrong) >= 3 and len(wrong) > 4 * len(right):           # tutto lo switch
+        d["tag"], d["untag"] = untag, tag
+        return
+    for i in wrong:                                               # solo i trunk, dove non c'e' dubbio
+        if len(untag.get(i, ())) > 1:
+            tag[i], untag[i] = untag[i], tag[i]
 
 
 def hardware(net, ip, comm):
