@@ -1,0 +1,9 @@
+# mappe e impostazioni: contengono dati dei clienti e community in chiaro
+mappalan_dati.json*
+mappalan_assistenza*.json
+*.csv
+__pycache__/
+clienti/
+privato/
+risultati/
+prove/__pycache__/

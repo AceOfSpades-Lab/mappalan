@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MappaLAN</title>
+<link rel="icon" href="data:,">
+<style>
+:root{--bg:#eef1f3;--surface:#fbfcfc;--ink:#18222b;--soft:#5a6873;--line:#cbd3d9;--wire:#8d9ba6;--accent:#175fa8;
+--up:#1c8f58;--down:#cf3329;--mute:#93a0aa;--warn:#c27608;--case:#26323c;--case-ink:#f1f5f7;--led-off:#5b6b78;--slot:#33424f;--block:#f2a52c;--stp:#9a5f00;--hit:#ffd84d;color-scheme:light}
+:root[data-theme=dark]{--bg:#12181d;--surface:#1a2229;--ink:#e6ecf0;--soft:#97a6b1;--line:#303c46;--wire:#5d6d79;--accent:#74b3f0;
+--up:#3fbf80;--down:#f0675d;--mute:#71808b;--warn:#e5a13b;--case:#2b3842;--case-ink:#eef3f6;--led-off:#5a6a76;--slot:#36454f;--block:#f2a52c;--stp:#f2b54c;--hit:#8a6d00;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:grid;grid-template:auto auto 1fr/1fr 380px;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:var(--surface);border:1px solid var(--line);border-radius:5px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+button:hover{border-color:var(--wire)}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--surface);font-weight:600}
+button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 9px;width:100%}
+input[type=checkbox]{width:auto;margin:0 7px 0 0}
+[hidden]{display:none!important}
+header{grid-row:1;grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:9px 14px;background:var(--surface);border-bottom:1px solid var(--line)}
+header h1{font-size:16px;margin:0 8px 0 0}
+#find{position:relative;flex:1 1 200px;max-width:380px}
+#hits{position:absolute;right:32px;top:7px;color:var(--soft);font-size:12px;pointer-events:none}
+.counts{display:flex;gap:14px;margin-left:auto;color:var(--soft);font-variant-numeric:tabular-nums}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:var(--mute);flex:none}
+.dot.block{background:var(--block)}.blk{color:var(--warn);font-weight:600}
+#pop{position:absolute;z-index:4;width:300px;max-height:70%;overflow:auto;background:var(--surface);border:1px solid var(--wire);border-radius:7px;padding:12px;box-shadow:0 8px 24px #0003}#pop .px{float:right;border:0;background:none;font-size:18px;line-height:1;padding:2px 6px}#pop .pst{margin:6px 0 2px;display:flex;align-items:center}
+.vlans{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;margin:10px 0 4px;align-items:start}.vlans .wide{grid-column:1/-1;font-size:12px}.vk{color:var(--soft);padding-top:2px}.vv{display:flex;flex-wrap:wrap;gap:4px}.chip{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:13px}
+#legend{position:absolute;right:12px;bottom:12px;display:flex;gap:12px;flex-wrap:wrap;padding:6px 10px;background:var(--surface);border:1px solid var(--line);border-radius:5px;font-size:12px;color:var(--soft)}#legend i{display:inline-block;width:9px;height:9px;border-radius:1px;margin-right:5px}#legend .dash{width:20px;height:0;border-top:2px dashed var(--warn);vertical-align:middle;border-radius:0}
+.dot.up{background:var(--up)}.dot.down{background:var(--down)}
+#bar{grid-row:2;grid-column:1/-1;display:flex;gap:12px;align-items:center;padding:7px 14px;border-bottom:1px solid var(--line);background:var(--surface)}
+#bar.err{color:var(--down)}
+progress{flex:1;max-width:320px;height:8px;accent-color:var(--accent)}
+#stage{grid-row:3;grid-column:1;position:relative;overflow:hidden;min-width:0;min-height:0}
+#map{width:100%;height:100%;display:block;cursor:grab;touch-action:none;user-select:none}
+#map.pan{cursor:grabbing}
+#tools{position:absolute;left:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px}
+#empty{position:absolute;inset:0;display:grid;place-content:center;padding:24px}
+#empty div{max-width:460px}
+#empty h2{font-size:20px;margin:0 0 6px}
+#empty p{margin:0 0 16px;color:var(--soft)}
+#empty button{margin:0 6px 6px 0}
+aside{grid-row:3;grid-column:2;background:var(--surface);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;min-width:0}
+nav{display:flex;border-bottom:1px solid var(--line)}
+nav button{flex:1;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:10px 4px;color:var(--soft)}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--accent);font-weight:600}
+.tab{overflow:auto;flex:1;padding:14px}
+h2{font-size:17px;margin:0;overflow-wrap:anywhere}
+h3{font-size:13px;margin:20px 0 6px}
+.sub{color:var(--soft)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:12px 0}
+dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.acts a{color:var(--accent);align-self:center}
+label{display:block;margin:10px 0 3px;color:var(--soft)}
+label.chk{color:var(--ink);display:flex;align-items:center}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:600;color:var(--soft);position:sticky;top:-14px;background:var(--surface);padding:5px 6px 5px 0}
+td{padding:5px 6px 5px 0;border-top:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+tr.go{cursor:pointer}tr.go:hover td{background:var(--bg)}
+.guess{border-top:1px solid var(--line);padding:8px 0}.guess ul{margin:4px 0;padding-left:18px;color:var(--soft)}.guess .acts{margin:6px 0 0}
+.grp td{font-weight:600;background:var(--bg);padding-left:6px}
+td .dot{margin-right:6px}
+.num{text-align:right;white-space:nowrap}
+.linkish{background:none;border:0;padding:0;color:var(--accent);text-align:left;white-space:normal}
+.ev{display:flex;gap:8px;padding:7px 0;border-top:1px solid var(--line)}
+.ev time{color:var(--soft);white-space:nowrap;font-size:12px;margin-top:1px}
+.ev .dot{margin-top:6px}
+.ev .dot.warn,.ev .dot.port,.ev .dot.move{background:var(--warn)}.ev .dot.new,.ev .dot.info{background:var(--accent)}
+dialog{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);width:min(540px,94vw);max-height:90vh;padding:20px}
+dialog.wide{width:min(1000px,96vw)}.scroll{overflow:auto;max-height:56vh;border:1px solid var(--line);border-radius:5px;padding:0 10px}.scroll th{top:0}.scroll td{white-space:nowrap}.scroll td.wrap{white-space:normal}
+.filters{display:grid;grid-template-columns:minmax(150px,1fr) 2fr;gap:8px;margin:10px 0}.pickrow{cursor:pointer}.mono{font-family:Consolas,ui-monospace,monospace}
+#cList{max-height:44vh;overflow:auto;margin-top:12px}.cli{display:flex;gap:6px;margin-bottom:6px}.cli .go{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}.cli .go .sub{margin-left:8px}#bCli{max-width:220px;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+dialog::backdrop{background:#0b1116aa}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.hint{font-size:12px;color:var(--soft);margin:4px 0 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13px;background:var(--bg);border-radius:5px;padding:10px;margin:8px 0 0;user-select:text}
+.foot{display:flex;gap:8px;justify-content:flex-end;margin-top:18px}
+.bad{color:var(--down)}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600}
+#menu{position:relative}
+#menu>div{position:absolute;right:0;top:36px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px;z-index:5;display:grid;box-shadow:0 6px 18px #0002}
+#menu>div button{border:0;text-align:left}
+svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+@media(max-width:1100px){#legend{bottom:auto;top:10px}}
+@media(max-width:800px){body{grid-template:auto auto minmax(0,1fr) minmax(0,42vh)/1fr}aside{grid-row:4;grid-column:1;border-left:0;border-top:1px solid var(--line)}.counts{margin-left:0}}
+@media print{header,aside,#bar,#tools{display:none!important}body{display:block}#stage{height:100vh}}
+</style>
+</head>
+<body>
+<header>
+ <h1 title="Versione 3.8">MappaLAN</h1>
+ <button id="bCli" title="Cambia cliente" hidden></button>
+ <button class="main" id="scan">Scansiona</button>
+ <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
+ <button id="bPick">Switch</button>
+ <button id="bTab">Tabella MAC</button>
+ <button id="bSet">Impostazioni</button>
+ <div id="menu"><button id="bExp" aria-expanded="false">Esporta</button><div hidden>
+  <button data-x="csv">Dispositivi (CSV)</button><button data-x="mac">Tabella MAC (CSV)</button><button data-x="png">Mappa (PNG)</button><button data-x="svg">Mappa (SVG)</button><button data-x="print">Stampa</button><button data-x="help">Dati per assistenza</button></div></div>
+ <button id="theme">Tema</button>
+ <div class="counts" id="counts" role="status"></div>
+</header>
+<div id="bar" hidden></div>
+<main id="stage">
+ <svg id="map" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="Mappa della rete"><g id="view"></g></svg>
+ <div id="empty" hidden><div><h2>Nessuna mappa ancora</h2>
+  <p>Prima cerco gli switch con SNMP funzionante, poi scegli tu quali usare. La mappa nasce solo dalle loro tabelle MAC.</p>
+  <button class="main" id="eSet">Configura la rete</button><button id="ePick" hidden>Scegli gli switch</button><button id="eDemo">Prova con una rete demo</button></div></div>
+ <div id="tools"><button id="fit">Adatta</button><button id="zin" aria-label="Ingrandisci">+</button><button id="zout" aria-label="Riduci">−</button>
+  <button id="tHost" title="Mostra o nasconde i dispositivi di tutti gli switch" aria-pressed="true">Host</button><button id="tTraf" aria-pressed="false">Traffico</button><button id="tidy" hidden>Riordina</button><button id="noDemo" hidden>Esci dalla demo</button></div>
+ <div id="pop" role="dialog" aria-label="VLAN della porta" hidden></div>
+ <div id="legend" hidden><span><i style="background:var(--up)"></i>collegata</span><span><i style="background:var(--led-off)"></i>libera</span><span><i style="background:var(--block)"></i>bloccata da STP</span><span><i style="background:var(--block);width:20px;height:3px;vertical-align:middle"></i>cavo bloccato da STP</span></div>
+</main>
+<aside>
+ <nav role="tablist"><button role="tab" data-t="det" aria-selected="true">Dettagli</button><button role="tab" data-t="list" aria-selected="false">Dispositivi</button><button role="tab" data-t="ev" aria-selected="false">Eventi</button></nav>
+ <div class="tab" id="det"></div><div class="tab" id="list" hidden></div><div class="tab" id="ev" hidden></div>
+</aside>
+<dialog id="dlg"><form method="dialog" id="fSet">
+ <h2>Impostazioni</h2>
+ <label for="s1">Indirizzi da analizzare</label><input id="s1" name="ranges" placeholder="192.168.1.0/24, 10.0.0.10-50">
+ <p class="hint">Includi gli indirizzi di gestione degli switch, anche se stanno su un'altra rete.</p>
+ <div class="two"><div><label for="s2">Community SNMP (sola lettura)</label><input id="s2" name="communities" autocomplete="off"></div>
+ <div><label for="s3">Versione SNMP</label><select id="s3" name="version"><option value="2c">v2c</option><option value="1">v1</option></select></div>
+ <div><label for="s4">Controllo stato ogni (secondi)</label><input id="s4" name="interval" type="number" min="5" max="3600"></div>
+ <div><label for="s5">Aggiorna la mappa ogni (minuti)</label><input id="s5" name="rescan" type="number" min="0" max="10080"></div></div>
+ <p class="hint">Più community vanno separate da virgole. Con 0 minuti l'aggiornamento resta manuale.</p>
+ <label class="chk"><input type="checkbox" name="identify">Cerca l'IP degli switch con SNMP spento</label>
+ <p class="hint">Apre la pagina iniziale e controlla alcune porte dei dispositivi sospetti, senza tentare accessi.</p>
+ <details id="dg"><summary>Diagnosi di uno switch</summary>
+ <label for="dIp">IP dello switch non riconosciuto</label><div style="display:flex;gap:8px"><input id="dIp" inputmode="decimal" placeholder="192.168.1.2"><button type="button" id="dGo">Controlla</button></div>
+ <pre id="dOut" role="status" hidden></pre></details>
+ <details><summary>Avvisi via email</summary>
+ <label class="chk"><input type="checkbox" name="on">Avvisa quando un dispositivo sorvegliato cambia stato</label>
+ <div class="two"><div><label for="m1">Server SMTP</label><input id="m1" name="host"></div><div><label for="m2">Porta</label><input id="m2" name="port" type="number"></div>
+ <div><label for="m3">Sicurezza</label><select id="m3" name="tls"><option value="starttls">STARTTLS</option><option value="ssl">SSL/TLS</option><option value="none">Nessuna</option></select></div>
+ <div><label for="m4">Utente</label><input id="m4" name="user" autocomplete="off"></div>
+ <div><label for="m5">Password</label><input id="m5" name="smtp_password" type="password" autocomplete="new-password"></div>
+ <div><label for="m6">Mittente</label><input id="m6" name="sender"></div></div>
+ <label for="m7">Destinatario</label><input id="m7" name="to">
+ <p class="hint">La password non viene salvata su disco: va reinserita a ogni avvio, oppure impostata nella variabile MAPPALAN_SMTP_PASSWORD.</p>
+ <button type="button" id="mTest" style="margin-top:8px">Salva e invia una prova</button></details>
+ <p id="sErr" role="alert"></p>
+ <div class="foot"><button type="button" id="sNo">Annulla</button><button type="button" id="sOk">Salva</button><button type="button" class="main" id="sGo">Salva e cerca gli switch</button></div>
+</form></dialog>
+<dialog id="dCli" aria-labelledby="cT"><h2 id="cT">Quale cliente?</h2>
+ <p class="sub">Ogni cliente ha mappa, indirizzi e community separati. Finché non scegli, non interrogo nulla in rete.</p>
+ <div id="cList"></div>
+ <form id="cNew"><label for="cName">Nuovo cliente</label><div style="display:flex;gap:8px"><input id="cName" maxlength="80" autocomplete="off" placeholder="Nome del cliente"><button class="main">Crea</button></div></form>
+ <p id="cErr" class="bad" role="alert"></p>
+ <div class="foot"><button type="button" id="cDemo">Rete demo</button><button type="button" id="cTemp" title="Alla chiusura non resta nulla sul PC">Usa senza salvare</button><button type="button" id="cNo">Chiudi</button></div></dialog>
+<dialog id="dPick" class="wide" aria-labelledby="pT"><h2 id="pT">Switch trovati</h2>
+ <p class="sub" id="pSub"></p>
+ <div class="acts"><button type="button" id="pAll">Seleziona tutti</button><button type="button" id="pNone">Nessuno</button><button type="button" id="pAgain">Cerca di nuovo</button></div>
+ <div class="scroll" id="pList"></div><p id="pErr" class="bad" role="alert"></p>
+ <div class="foot"><button type="button" id="pNo">Chiudi</button><button type="button" class="main" id="pGo"></button></div></dialog>
+<dialog id="dTab" class="wide" aria-labelledby="tT"><h2 id="tT">Tabella MAC</h2>
+ <p class="sub" id="tSub"></p>
+ <div class="filters"><select id="tSw" aria-label="Switch"></select><input id="tQ" type="search" placeholder="Filtra per MAC, porta, IP, nome, produttore" aria-label="Filtra la tabella"></div>
+ <div class="scroll" id="tList"></div>
+ <div class="foot"><button type="button" id="tCsv">Scarica CSV</button><button type="button" class="main" id="tNo">Chiudi</button></div></dialog>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const NS="http://www.w3.org/2000/svg";
+const KIND={switch:"Switch",router:"Router",ap:"Access point",phone:"Telefono",printer:"Stampante",host:"Host",hub:"Switch non gestito",cloud:"Posizione non determinata"};
+const STATE={up:"Attivo",down:"Non risponde",mute:"Non risponde al ping"};
+let S={rev:0,nodes:[],links:[],status:{},traffic:{},events:[],offsets:{},scan:{},oper:{}},N=new Map(),sel=null,hits=[],hitAt=-1;
+let view={x:40,y:40,k:1},pos=new Map(),kids=new Map(),parent=new Map(),extra=[],bounds=null,fitted=false,dragging=false;
+let store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+let showHosts=store.get("hosts")!=="0",showTraffic=store.get("traffic")==="1",flip=new Set(); /* flip: apparati aperti o chiusi a mano, in deroga al pulsante Host */
+
+function el(tag,props={},...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props)){if(k==="on")for(const[a,b]of Object.entries(v))e.addEventListener(a,b);else if(k in e&&k!=="list")e[k]=v;else e.setAttribute(k,v)}e.append(...kids.filter(x=>x!=null&&x!==false));return e}
+function sv(tag,at={},txt){const e=document.createElementNS(NS,tag);for(const k in at)if(at[k]!=null)e.setAttribute(k,at[k]);if(txt!=null)e.textContent=txt;return e}
+async function api(cmd,d={}){const r=await fetch("/api/"+cmd,{method:"POST",headers:{"Content-Type":"application/json","X-MappaLAN":"1"},body:JSON.stringify(d)});const j=await r.json();if(!r.ok)throw Error(j.error||"Errore");await tick();return j}
+function run(p){p.catch(e=>notice(e.message))}
+let note="";function notice(m){note=m;bar();clearTimeout(notice.t);notice.t=setTimeout(()=>{note="";bar()},6000)}
+const title=n=>n.label||n.name||n.ip||n.macs[0]||n.id;
+const short=s=>String(s).replace(/TenGigabitEthernet/i,"Te").replace(/TwentyFiveGigE/i,"Twe").replace(/GigabitEthernet/i,"Gi").replace(/FastEthernet/i,"Fa").replace(/Port-channel/i,"Po").replace(/^ethernet\s*/i,"Eth");
+const cut=(s,n)=>s.length>n?s.slice(0,n-1)+"…":s;
+const portOf=(n,i)=>n&&i!=null&&n.ports.find(p=>p.i===i);
+const pname=(n,i)=>{const p=portOf(n,i);return p?short(p.name):i==null?"":String(i)};
+const rate=b=>b>=1e9?(b/1e9).toFixed(1).replace(".",",")+" Gb/s":b>=1e6?(b/1e6).toFixed(b>=1e7?0:1).replace(".",",")+" Mb/s":b>=1e3?Math.round(b/1e3)+" kb/s":b+" b/s";
+const when=t=>new Date(t*1000).toLocaleString("it-IT",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+const st=id=>S.status[id]?.s||"none";
+const col=id=>({up:"var(--up)",down:"var(--down)"}[st(id)]||"var(--mute)");
+const physical=n=>n.ports.filter(p=>!p.logical&&[6,117,62,69].includes(p.type)&&!/vlan|loop|null|^lo$|^br|cpu/i.test(p.name));
+/* Spanning Tree: conta solo su porte collegate, perché molti switch danno "blocking" anche a quelle libere */
+const stpOf=(id,i)=>{const n=N.get(id);if(!n||i==null)return 0;const c=n.ports.filter(p=>p.i===i||p.lag===i).map(p=>S.stp?.[id]?.[p.i]).filter(Boolean);return c.includes(2)||c.includes(6)?2:c[0]||0};
+const blockedPort=(id,i)=>{const p=portOf(N.get(id),i);return !!p&&operOf(id,p)===1&&stpOf(id,i)===2};
+const blockedLink=l=>blockedPort(l.a,l.ap)||blockedPort(l.b,l.bp);
+const operOf=(id,p)=>S.oper[id]?.[p.i]??p.oper;
+
+/* ---------- mappa: disposizione ad albero, da sinistra a destra ---------- */
+const mctx=document.createElement("canvas").getContext("2d");
+const tw=(s,b)=>{mctx.font=(b?"600 ":"")+"13px 'Segoe UI',system-ui,-apple-system,Roboto,sans-serif";return mctx.measureText(s).width};
+const isBox=n=>n.type==="switch"&&n.snmp;
+/* Modulo o unità di appartenenza, ricavati dal nome della porta: A1, 1/A1, 1/24, Gi1/0/24, ge-0/0/1, "Unit: 1 Slot: 0 Port: 1" */
+function portKey(name){const s=String(name).trim();let m;
+ if(m=/unit\D*(\d+)\D+slot\D*(\d+)\D+port\D*(\d+)/i.exec(s))return{g:m[1],sub:m[2],n:+m[3],k:"tre"};
+ if(m=/^(\d+)\/([A-Z])(\d+)$/.exec(s))return{g:m[1]+"/"+m[2],sub:"",n:+m[3],k:"lettera"};
+ if(m=/(?:^|[^\d\/.])(\d+)\/(\d+)\/(\d+)(?:[:\/.]\d+)*$/.exec(s))return{g:m[1],sub:m[2],n:+m[3],k:"tre"};
+ if(m=/(?:^|[^\d\/.])(\d+)\/(\d+)$/.exec(s))return{g:m[1],sub:"",n:+m[2],k:/^\d/.test(s)?"unita":"slot"};
+ if(m=/^([A-Z])(\d+)$/.exec(s))return{g:m[1],sub:"",n:+m[2],k:"lettera"};
+ return null}
+const cmp=(a,b)=>String(a).localeCompare(String(b),"it",{numeric:true});
+/* Posizione delle porte come sul frontale: numeri in ordine, dispari sopra e pari sotto; uplink, SFP e gestione staccati a destra */
+function arrange(ports,two){const rank=s=>/mgmt|oobm|^ma$/.test(s)?9:/hundred|forty|qsfp|^hu$|^fo$/.test(s)?5:/twentyfive|sfp28|^twe$/.test(s)?4:/^ten|sfpplus|^te$|^xge?$|^xe-?$/.test(s)?3:/sfp/.test(s)?2:/combo/.test(s)?1:0;
+ const L=ports.map(q=>{const name=String(q.p.name).trim(),num=q.n||+(/(\d+)\D*$/.exec(name)?.[1]??0),low=name.toLowerCase(),pre=(/^sfp28|^qsfp28/.exec(low)?.[0]||"")+low.replace(/[\d\/:.\s]+/g,"");return{...q,num,pre,rk:rank(/^sfp28|^qsfp28/.test(low)?pre:low.replace(/[\d\/:.\s]+/g,"")),b:0}});
+ const by=new Map();for(const q of L){const k=q.sub+"|"+q.rk+"|"+q.pre;(by.get(k)||by.set(k,[]).get(k)).push(q)}
+ /* 24 porte + 1..6 uplink, 48 + 1..6 uplink, 8 + 1 di gestione: le ultime formano un blocco a parte */
+ for(const l of by.values()){const v=l.map(q=>q.num),hi=Math.max(...v),lo=Math.min(...v),cut=lo<=2?[48,24].find(c=>hi>c&&hi<=c+6)||(hi===9&&l.length===9?8:0):0;if(cut)l.forEach(q=>q.b=q.num>cut?1:0)}
+ L.sort((x,y)=>cmp(x.sub,y.sub)||x.rk-y.rk||cmp(x.pre,y.pre)||x.b-y.b||x.num-y.num||cmp(x.p.name,y.p.name));
+ let cx=0,i=0;while(i<L.length){let j=i;const a=L[i];while(j<L.length&&L[j].sub===a.sub&&L[j].rk===a.rk&&L[j].pre===a.pre&&L[j].b===a.b)j++;
+  const S=L.slice(i,j),lo=S[0].num,hi=S[S.length-1].num,base=lo>0&&lo%2===0?lo-1:lo,dense=new Set(S.map(q=>q.num)).size===S.length&&hi-base+1<=S.length*1.6+1;let wide=0;
+  S.forEach((q,k)=>{const o=dense?q.num-base:k;q.x=cx+(two?o>>1:o)*9;q.y=two?(o&1)*10:0;wide=Math.max(wide,q.x)});cx=wide+9+7;i=j}
+ return{list:L,w:Math.max(0,cx-9)}}
+/* {kind:"" | "stack" | "mod", groups:[{g,ports}]} */
+function parts(n){if(n._parts)return n._parts;const ps=physical(n),by=new Map(),types={};
+ for(const p of ps){const k=portKey(p.name)||{g:"",sub:"",n:0,k:""};if(k.k)types[k.k]=(types[k.k]||0)+1;(by.get(k.g)||by.set(k.g,[]).get(k.g)).push({p,...k})}
+ const main=Object.keys(types).sort((a,b)=>types[b]-types[a])[0],named=[...by.keys()].filter(g=>g!=="");let kind="";
+ if(named.length>1){const u=n.hw?.units?.length||0;kind=main==="lettera"?"mod":main==="unita"?"stack":u>1?"stack":u===1||main==="slot"?"mod":"stack"}
+ let groups;if(!kind)groups=[{g:"",ports:ps.map(p=>({p,...(portKey(p.name)||{sub:"",n:0})}))}];
+ else groups=[...by].sort((a,b)=>(a[0]==="")-(b[0]==="")||cmp(a[0],b[0])).map(([g,ports])=>({g,ports:ports.sort((a,b)=>cmp(a.sub,b.sub)||a.n-b.n)}));
+ groups.forEach(g=>{g.two=!!kind||g.ports.length>8;const q=arrange(g.ports,g.two);g.ports=q.list;g.w=q.w});
+ return n._parts={kind,groups,count:named.length}}
+/* posto di una porta nell'ordine del frontale; le aggregazioni in fondo */
+function portRank(n,i){if(!n||!isBox(n))return i;if(!n._rank){n._rank=new Map();let k=0;parts(n).groups.forEach(g=>g.ports.forEach(q=>n._rank.set(q.p.i,k++)))}return n._rank.get(i)??1e5+i}
+const partName=(x,g)=>g===""?"Altre porte":(x.kind==="stack"?"Unità ":"Modulo ")+g;
+const partsText=x=>{const g=x.groups.map(q=>q.g).filter(Boolean),u=new Set(g.map(q=>q.split("/")[0])).size,m=g.filter(q=>/[A-Z]$/.test(q)).length;
+ return !x.kind?"":x.kind==="stack"||g.some(q=>q.includes("/"))&&u>1?`stack di ${u}`+(x.kind==="mod"?`, ${m} moduli`:""):`${m||x.count} moduli`};
+/* disegno del frontale: un pannello per unità (in colonna) o per modulo (su due colonne) */
+function plate(n){if(n._plate&&n._plate.t===title(n))return n._plate;const x=parts(n),P=9,sub=[n.ip,partsText(x)].filter(Boolean).join(" · "),head=Math.max(150,tw(cut(title(n),30),1)+42,tw(sub)+24);
+ const lw=x.kind?Math.max(...x.groups.map(g=>tw(g.g||"…",1)))+12:0,cols=x.kind==="mod"&&x.groups.length>2?2:1;
+ const panels=x.groups.map(g=>({g:g.g,leds:g.ports.map(q=>({p:q.p,x:q.x,y:q.y})),w:g.w,two:g.two}));
+ const pw=Math.max(...panels.map(q=>q.w),0)+(x.kind?lw+7:0),ph=x.kind?25:0;
+ panels.forEach((q,i)=>{q.x=(x.kind?7:11)+(i%cols)*(pw+4);q.y=x.kind?43+Math.floor(i/cols)*(ph+4):45});
+ const rows=Math.ceil(panels.length/cols),c=x.groups[0]?.ports.length||0;
+ return n._plate={t:title(n),kind:x.kind,sub,lw,pw,ph,panels,w:Math.max(head,x.kind?cols*(pw+4)+10:pw+22),h:x.kind?43+rows*(ph+4)+3:c?(c>8?74:64):46}}
+/* IP probabili di uno switch non gestito, in forma breve per la mappa */
+const guessText=n=>{const g=(n.type==="hub"&&n.guess||[]).filter(x=>x.ip),top=g.filter(x=>x.level!=="possibile"),u=top.length?top:g;return u.length?(u[0].level==="molto probabile"?"probabile ":"forse ")+u.slice(0,2).map(x=>x.ip).join(" o ")+(u.length>2?" +"+(u.length-2):""):""};
+/* fumetto sopra lo switch: ogni porta bloccata da Spanning Tree e dove arriva */
+function farOf(n,p){const e=p.peer,far=(o,i)=>cut(title(o),32)+(pname(o,i)?" ("+pname(o,i)+")":"");
+ if(e&&e.id===n.id)return"questo stesso switch"+(pname(n,e.port)?" ("+pname(n,e.port)+")":"")+": anello";
+ const nb=neighbours(n.id).filter(x=>x.mine!=null&&(x.mine===p.i||x.mine===p.lag)&&N.has(x.o));
+ if(e&&e.id&&N.has(e.id)){const k=nb.find(x=>x.o===e.id);return far(N.get(e.id),e.port??k?.his)}
+ if(e)return"switch "+e.mac+(e.vendor?" "+cut(e.vendor,20):"");
+ return nb.length?nb.map(x=>far(N.get(x.o),x.his)).join(", "):"altro capo non noto"}
+const blockedOf=n=>n.ports.filter(p=>!p.logical&&blockedPort(n.id,p.i)).sort((a,b)=>cmp(a.name,b.name));
+function balloon(n){const all=blockedOf(n);if(!all.length)return null;const rows=all.map(p=>({i:p.i,lag:p.lag,port:short(p.name),to:" → "+farOf(n,p)})),head=all.length>1?all.length+" porte bloccate da STP":"1 porta bloccata da STP";
+ return{rows,head,w:Math.max(tw(head,1),...rows.map(q=>tw(q.port+q.to,1)))*.93+20,h:(rows.length+1)*16+14}}
+/* secondi percorsi non bloccati da questo lato: sotto lo switch, la propria porta e dove arriva */
+function tagsOf(n){return extra.filter(l=>l.a===n.id&&!blockedPort(n.id,l.ap)||l.b===n.id&&!blockedPort(n.id,l.bp)).map(l=>{const me=l.a===n.id,mp=me?l.ap:l.bp,o=N.get(me?l.b:l.a),op=me?l.bp:l.ap;
+  const port=pname(n,mp)||"porta non nota",far=pname(o,op),st=blockedPort(n.id,mp)?"bloccata da STP":blockedPort(o.id,op)?"bloccata all'altro capo":stpOf(n.id,mp)===5&&stpOf(o.id,op)===5?"attiva, da verificare":"";
+  return{l,port,to:" → "+cut(title(o),32)+(far?" ("+far+")":""),st,mp}}).sort((x,y)=>cmp(x.port,y.port))}
+function rowY(p,l,id){const k=p.tags.findIndex(t=>t.l===l);if(k>=0)return p.cy+p.h/2+13+k*17;
+ const i=l.a===id?l.ap:l.bp,j=p.b?p.b.rows.findIndex(q=>q.i===i||q.lag===i):-1;return j<0?p.cy:p.cy-p.h/2-p.b.h+10+(j+1)*16}
+/* cavi bloccati da Spanning Tree: linee gialle sotto agli switch, dalla porta bloccata allo switch dall'altra parte */
+function stpLines(){const out=[],from={},to={};for(const[id,p]of pos){const n=N.get(id);if(!p.b)continue;
+  for(const q of p.b.rows){const e=portOf(n,q.i)?.peer;if(!e||!e.id||!pos.has(e.id))continue;
+   out.push({a:id,b:e.id,i:q.i,e:e.port,port:q.port,far:pname(N.get(e.id),e.port),k:from[id]=(from[id]??-1)+1,j:to[e.id]=(to[e.id]??-1)+1})}}
+ /* chi sale a destra parte dal bordo destro, cosi' non incrocia gli altri cavi dello stesso switch */
+ const turn=l=>{const a=pos.get(l.a),b=pos.get(l.b);return b.cy-b.h/2>a.cy+a.h/2+30?1:b.x>a.x+a.w?2:0};
+ for(const id in from){const own=out.filter(l=>l.a===id&&l.b!==id);own.sort((u,v)=>turn(u)-turn(v)||u.k-v.k).forEach((l,i)=>l.k=i)}return out}
+const selfLoops=(n,b)=>b?b.rows.filter(q=>portOf(n,q.i)?.peer?.id===n.id).length:0;
+/* ---- percorso dei cavi bloccati: solo nei corridoi liberi, mai dietro a uno switch, a un fumetto o a un gruppo di host ---- */
+const CLEAR=6;let routeKey="",routeMemo=[];
+function obstacles(){const R=[];for(const[id,p]of pos){const n=N.get(id);if(isBox(n)||n.type!=="host"||(kids.get(id)||[]).length)R.push([p.x-2,p.cy-p.h/2-(p.up||0),p.x+p.w+(isBox(n)?10:20),p.cy+p.h/2+(selfLoops(n,p.b)?p.dn-4:0)])}
+ for(const[id,l]of kids){let run=null;for(const k of l){const p=pos.get(k),n=N.get(k),leaf=p&&!isBox(n)&&n.type==="host"&&!(kids.get(k)||[]).length;
+   if(!leaf){run=null;continue}const t=p.cy-p.h/2,b=p.cy+p.h/2;if(run&&Math.abs(run[0]-(p.x-4))<2&&t-run[3]<14&&t>=run[1]){run[2]=Math.max(run[2],p.x+p.w+8);run[3]=b}else R.push(run=[p.x-4,t,p.x+p.w+8,b])}}
+ return R}
+function findRoutes(){const lines=stpLines().filter(l=>l.a!==l.b),key=JSON.stringify([[...pos].map(([k,p])=>[k,p.x|0,p.cy|0,p.w|0,p.h,p.up|0]),lines]);if(key===routeKey)return routeMemo;
+ const R=obstacles(),plan=lines.map(l=>{const a=pos.get(l.a),b=pos.get(l.b),n=a.b.rows.length,step=n>1?Math.min(58,(a.w-40)/n):0,x1=Math.round(a.x+a.w*(step?.12:.5)+l.k*Math.max(step,12)),x2=Math.round(b.x+Math.max(14,Math.min(b.w-16,b.w*.62-l.j*24))),ya=a.cy+a.h/2,j=8*(l.j%2);
+   return{l,x1,x2,ya,s:[x1,Math.round(ya+13+l.k%3*7)],goals:[[x2,Math.round(b.cy-b.h/2-(b.up||0)-11-j),b.cy-b.h/2-(b.up||0)],[x2,Math.round(b.cy+b.h/2+11+j),b.cy+b.h/2]]}});
+ if(!plan.length){routeKey=key;return routeMemo=[]}
+ const X=new Set,Y=new Set;let x0=1e9,x9=-1e9,y0=1e9,y9=-1e9;
+ for(const[a,b,c,d]of R){for(const o of[7,15,23]){X.add(Math.round(a-o));X.add(Math.round(c+o));Y.add(Math.round(b-o));Y.add(Math.round(d+o))}x0=Math.min(x0,a);x9=Math.max(x9,c);y0=Math.min(y0,b);y9=Math.max(y9,d)}
+ for(const p of plan){X.add(p.x1);X.add(p.x2);Y.add(p.s[1]);p.goals.forEach(g=>Y.add(g[1]))}
+ const xs=[...X].sort((a,b)=>a-b),ys=[...Y].sort((a,b)=>a-b),W=xs.length,H=ys.length,ix=new Map(xs.map((v,i)=>[v,i])),iy=new Map(ys.map((v,i)=>[v,i]));
+ /* tratti vietati: h = da (i,j) a (i+1,j), v = da (i,j) a (i,j+1) */
+ const h=new Uint8Array(W*H),v=new Uint8Array(W*H),low=(A,t)=>{let a=0,b=A.length;while(a<b){const m=a+b>>1;A[m]<=t?a=m+1:b=m}return a};
+ for(const[a,b,c,d]of R){const xa=a-CLEAR,ya=b-CLEAR,xb=c+CLEAR,yb=d+CLEAR,i0=low(xs,xa),i1=low(xs,xb-.01),j0=low(ys,ya),j1=low(ys,yb-.01);
+  for(let j=j0;j<j1;j++)for(let i=Math.max(0,i0-1);i<i1;i++)h[j*W+i]=1;for(let j=Math.max(0,j0-1);j<j1;j++)for(let i=i0;i<i1;i++)v[j*W+i]=1}
+ /* vicino ai bordi si passa solo se serve */
+ const nh=new Uint8Array(W*H),nv=new Uint8Array(W*H);for(const[a,b,c,d]of R){const i0=low(xs,a-13),i1=low(xs,c+12.99),j0=low(ys,b-13),j1=low(ys,d+12.99);for(let j=j0;j<j1;j++)for(let i=Math.max(0,i0-1);i<i1;i++)nh[j*W+i]=1;for(let j=Math.max(0,j0-1);j<j1;j++)for(let i=i0;i<i1;i++)nv[j*W+i]=1}
+ const uh=new Uint8Array(W*H),uv=new Uint8Array(W*H),dist=new Float64Array(W*H*2),from=new Int32Array(W*H*2);
+ const search=p=>{dist.fill(Infinity);from.fill(-1);const heap=[],push=(c,n)=>{let i=heap.length;heap.push([c,n]);while(i){const q=i-1>>1;if(heap[q][0]<=heap[i][0])break;[heap[q],heap[i]]=[heap[i],heap[q]];i=q}},pop=()=>{const t=heap[0],e=heap.pop();if(heap.length){heap[0]=e;let i=0;for(;;){let m=i,a=2*i+1;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(a+1<heap.length&&heap[a+1][0]<heap[m][0])m=a+1;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return t};
+  const at=(x,y)=>iy.get(y)*W+ix.get(x),st=at(...p.s)*2+1,goal=new Map(p.goals.map(g=>[at(g[0],g[1]),g]));dist[st]=0;push(0,st);
+  while(heap.length){const[c,n]=pop();if(c>dist[n])continue;const cell=n>>1,dir=n&1,i=cell%W,j=cell/W|0;
+   if(goal.has(cell)&&dir===1){const path=[];for(let q=n;q>=0;q=from[q])path.push(q>>1);return{cells:path.reverse(),g:goal.get(cell)}}
+   const go=(cell2,d2,len,used,cross,near)=>{const m=cell2*2+d2,k=c+len*((used?4:1)+(near?.6:0))+(used?40:0)+cross*12+(d2!==dir?45:0);if(k<dist[m]){dist[m]=k;from[m]=n;push(k,m)}};
+   if(goal.has(cell)&&dir===0){const m=cell*2+1;if(c+45<dist[m]){dist[m]=c+45;from[m]=n;push(c+45,m)}}
+   if(i+1<W&&!h[cell])go(cell+1,0,xs[i+1]-xs[i],uh[cell],uv[cell],nh[cell]);if(i&&!h[cell-1])go(cell-1,0,xs[i]-xs[i-1],uh[cell-1],uv[cell],nh[cell-1]);
+   if(j+1<H&&!v[cell])go(cell+W,1,ys[j+1]-ys[j],uv[cell],uh[cell],nv[cell]);if(j&&!v[cell-W])go(cell-W,1,ys[j]-ys[j-1],uv[cell-W],uh[cell],nv[cell-W])}
+  return null};
+ routeMemo=plan.map(p=>({p,far:Math.abs(p.x1-p.x2)+Math.abs(p.ya-p.goals[0][1])})).sort((a,b)=>a.far-b.far).map(({p})=>{const f=search(p);if(!f)return{l:p.l,x1:p.x1,ya:p.ya,pts:null};
+  for(let k=1;k<f.cells.length;k++){const a=Math.min(f.cells[k-1],f.cells[k]),b=Math.max(f.cells[k-1],f.cells[k]);if(b-a===1)uh[a]=1;else if(b-a===W)uv[a]=1}
+  const pts=[[p.x1,p.ya-2],...f.cells.map(c=>[xs[c%W],ys[c/W|0]]),[f.g[0],f.g[2]+(f.g[1]<f.g[2]?2:-2)]].filter((q,k,A)=>!k||q[0]!==A[k-1][0]||q[1]!==A[k-1][1]);
+  return{l:p.l,x1:p.x1,ya:p.ya,end:f.g,pts:pts.filter((q,k,A)=>!k||k===A.length-1||!(A[k-1][0]===q[0]&&q[0]===A[k+1][0]||A[k-1][1]===q[1]&&q[1]===A[k+1][1]))}});
+ routeKey=key;return routeMemo}
+function roundPath(P){let d=`M${P[0][0]} ${P[0][1]}`;for(let k=1;k<P.length-1;k++){const[a,b,c]=[P[k-1],P[k],P[k+1]],l1=Math.hypot(b[0]-a[0],b[1]-a[1]),l2=Math.hypot(c[0]-b[0],c[1]-b[1]),q=Math.min(10,l1/2,l2/2);
+  d+=`L${b[0]-(b[0]-a[0])/l1*q} ${b[1]-(b[1]-a[1])/l1*q}Q${b[0]} ${b[1]} ${b[0]+(c[0]-b[0])/l2*q} ${b[1]+(c[1]-b[1])/l2*q}`}const e=P[P.length-1];return d+`L${e[0]} ${e[1]}`}
+const hot=(id,i)=>isBox(N.get(id))&&i!=null?{"data-port":id+"|"+i,style:"cursor:pointer;pointer-events:all"}:{};
+function drawStp(g,labels){const put=[],M=(x,y,t,id,i)=>{const w=t.length*6.6+4;while(put.some(q=>Math.abs(q.y-y)<11&&x<q.x+q.w&&q.x<x+w))y+=12;put.push({x,y,w});labels.append(sv("text",{x,y,...hot(id,i),"font-size":11,"font-weight":600,fill:"var(--stp)",stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","data-stp-label":1},t))};
+ const at={fill:"none",stroke:"var(--block)","stroke-width":2.6,"stroke-linecap":"round","data-stp":1},loops={};
+ for(const l of stpLines())if(l.a===l.b){const a=pos.get(l.a),ya=a.cy+a.h/2,i=loops[l.a]=(loops[l.a]??-1)+1,x=a.x+22+i*9,w=a.w*.5-i*18,d=16+i*13;g.append(sv("path",{...at,"data-self":1,d:`M${x} ${ya-2}v${d-6}q0 8 8 8h${w-16}q8 0 8 -8v${-(d-6)}`}));M(x+w+6,ya+d+2,l.port+" ↔ "+(l.far||"?"),l.a,l.i)}
+ if(dragging)return;                       /* durante il trascinamento i percorsi si ricalcolano al rilascio */
+ for(const q of findRoutes()){if(!q.pts)continue;g.append(sv("path",{...at,d:roundPath(q.pts),"data-from":q.l.a,"data-to":q.l.b}));M(q.x1+5,q.ya+12,q.l.port,q.l.a,q.l.i);if(q.l.far)M(q.end[0]+5,q.end[1]<q.end[2]?q.end[2]-4:q.end[2]+12,q.l.far,q.l.b,q.l.e)}}
+function size(n){
+ if(isBox(n)){const q=plate(n),b=balloon(n);const tags=tagsOf(n),tx=tags.map(t=>tw(t.port+t.to+(t.st?" · "+t.st:""),1)*.93+20);return{w:Math.max(q.w,b?b.w:0,...tx),h:q.h,up:b?b.h+1:0,b,tags,dn:(tags.length?tags.length*17+8:0)+(b?Math.max(24+b.rows.length*6,selfLoops(n,b)*13+16):0)}}
+ return{w:30+tw(cut(title(n),34),n.type!=="host")+(n.ip&&n.ip!==title(n)?tw(n.ip)+10:0)+(guessText(n)?tw(guessText(n))+12:0),h:showTraffic?36:24}}
+const GAP=190,RAIL=26;
+function layout(){
+ N=new Map(S.nodes.map(n=>[n.id,n]));N.delete("?");
+ const adj=new Map();S.nodes.forEach(n=>adj.set(n.id,[]));
+ S.links.forEach(l=>{if(N.has(l.a)&&N.has(l.b)){adj.get(l.a).push([l.b,l,l.ap,l.bp]);adj.get(l.b).push([l.a,l,l.bp,l.ap])}});
+ const own=id=>{const n=N.get(id);return n&&isBox(n)&&n.inside&&!n.stale};
+ kids=new Map();parent=new Map();pos=new Map();const used=new Set(),roots=[];
+ const net=n=>n.type!=="host"&&n.type!=="printer"&&n.type!=="phone";
+ const order=[S.root,...S.nodes.filter(isBox).map(n=>n.id),...S.nodes.filter(n=>net(n)&&adj.get(n.id).length).map(n=>n.id),...S.nodes.filter(n=>adj.get(n.id).length).map(n=>n.id)].filter(x=>N.has(x));
+ const seen=new Set();
+ for(const r of order){if(seen.has(r))continue;seen.add(r);roots.push(r);const q=[r];
+  /* prima l'ossatura certa e non bloccata fra switch gestiti, poi il resto, per ultime le posizioni solo probabili */
+  for(const ok of[l=>!l.approx&&own(l.a)&&own(l.b)&&!blockedLink(l),l=>!l.approx&&!blockedLink(l),l=>!l.approx,()=>true])for(const x of q)for(const[y,l,xp,yp]of adj.get(x)){if(seen.has(y)||!ok(l))continue;seen.add(y);used.add(l);parent.set(y,{id:x,l,pp:xp,cp:yp});(kids.get(x)||kids.set(x,[]).get(x)).push(y);q.push(y)}}
+ const lost=S.nodes.filter(n=>!seen.has(n.id));
+ if(lost.length){N.set("?",{id:"?",type:"cloud",name:"Posizione non determinata",ip:"",macs:[],ips:[],ports:[],descr:"Rispondono, ma nessuno switch SNMP indica la porta a cui sono collegati."});
+  roots.push("?");kids.set("?",lost.map(n=>n.id));lost.forEach(n=>parent.set(n.id,{id:"?",l:{approx:true},pp:null,cp:null}))}
+ /* curve tratteggiate: solo fra switch gestiti che stanno negli indirizzi scelti */
+ extra=S.links.filter(l=>!used.has(l)&&!l.approx&&own(l.a)&&own(l.b));
+ const deg=(x)=>{const p=parent.get(x);return p&&p.pp!=null?portRank(N.get(p.id),p.pp):1e9};
+ kids.forEach((a,k)=>{a.sort((x,y)=>deg(x)-deg(y)||title(N.get(x)).localeCompare(title(N.get(y)),"it",{numeric:true}));});
+ const leaf=id=>!kids.get(id)?.length&&!net(N.get(id));
+ /* comprimere nasconde solo i dispositivi finali: uno switch resta sempre visibile */
+ const vis=id=>(kids.get(id)||[]).filter(k=>isOpen(id)||!hostOnly(k));
+ /* uno switch segue il pulsante Host; cio' che gli sta sotto (switch non gestiti, access point) si apre insieme a lui */
+ const isOpen=id=>(hostOnly(id)||showHosts)!==flip.has(id);
+ const memo=new Map();function hostOnly(id){if(memo.has(id))return memo.get(id);const n=N.get(id);const r=(leaf(id)||["host","printer","phone","ap","hub"].includes(n.type))&&(kids.get(id)||[]).every(hostOnly);memo.set(id,r);return r}
+ layout.vis=vis;layout.host=hostOnly;layout.open=isOpen;layout.full=()=>[...kids].every(([id,ks])=>isOpen(id)||!ks.some(hostOnly));$("#tHost").setAttribute("aria-pressed",layout.full());let y=0;
+ const place=(id,x)=>{const s=size(N.get(id)),ks=vis(id),top=y+(s.up||0);let cy;
+  if(!ks.length){y=top;cy=y+s.h/2;y+=s.h+(s.dn||0)+(s.h>30?26:2)}
+  else{ks.forEach(k=>place(k,x+s.w+GAP));const a=pos.get(ks[0]),b=pos.get(ks[ks.length-1]);cy=(a.cy+b.cy)/2;
+   if(cy-s.h/2<top){const d=top-(cy-s.h/2);ks.forEach(k=>shift(k,0,d));y+=d;cy+=d}
+   y=Math.max(y,cy+s.h/2+(s.dn||0)+10)+(s.h>30?18:4)}
+  pos.set(id,{x,cy,...s})};
+ roots.forEach(r=>{place(r,0);y+=24});
+ for(const r of roots)walk(r,0,0);
+ function walk(id,dx,dy){const o=S.offsets[id]||[0,0],p=pos.get(id);if(!p)return;dx+=o[0];dy+=o[1];p.x+=dx;p.cy+=dy;vis(id).forEach(k=>walk(k,dx,dy))}
+ $("#tidy").hidden=!Object.keys(S.offsets).length;
+}
+function shift(id,dx,dy){const p=pos.get(id);if(!p)return;p.x+=dx;p.cy+=dy;layout.vis(id).forEach(k=>shift(k,dx,dy))}
+const ICON={host:"M2 3h12v8H2zM6 13h4",printer:"M4 6V2h8v4M2 6h12v6H2zM5 10h6v4H5z",phone:"M5 1h6v14H5zM7 12.5h2",router:"M8 1.5a6.5 6.5 0 1 0 .01 0M4.5 8h7M8 4.5v7",ap:"M8 9v5M5 7a4 4 0 0 1 6 0M2.5 4.5a8 8 0 0 1 11 0",hub:"M1.5 5h13v6h-13zM4 8h1M7.5 8h1M11 8h1",switch:"M1.5 5h13v6h-13zM4 8h1M7.5 8h1M11 8h1",cloud:"M8 1.5a6.5 6.5 0 1 0 .01 0M6 6.2c0-2.6 4-2.6 4 0 0 1.6-2 1.6-2 3M8 11.4v.4"};
+function traf(l,from){const e=[[l.a,l.ap],[l.b,l.bp]];if(from===l.b)e.reverse();for(const[i,p]of e){if(p==null)continue;const t=S.traffic[i+"|"+p];if(t)return{t:from&&i!==from?[t[1],t[0]]:t,p:portOf(N.get(i),p)}}}
+function wireStyle(l,down,from){const o={c:down?"var(--down)":"var(--wire)",w:1.4};if(showTraffic&&l.via){const t=traf(l,from);if(t){const m=Math.max(t.t[0],t.t[1]),u=t.p?.speed?m/t.p.speed:0;o.w=m<1e6?1.4:m<1e7?2.2:m<1e8?3.4:5;if(!down)o.c=u>.8?"var(--down)":u>.5?"var(--warn)":m>=1e6?"var(--accent)":"var(--wire)";o.t=t}}return o}
+function draw(){
+ const g=$("#view"),focus=document.activeElement?.closest?.("[data-id]")?.dataset.id;g.replaceChildren();const W=sv("g"),L=sv("g"),X=sv("g"),T=sv("g",{"pointer-events":"none"});const Y=sv("g"),YL=sv("g",{"pointer-events":"none"});g.append(Y,W,X,L,T,YL);drawStp(Y,YL);
+ const hs=new Set(hits);
+ for(const[id,p]of pos){const pr=parent.get(id);if(pr&&pos.has(pr.id)){const q=pos.get(pr.id),x1=q.x+q.w,x2=p.x,rx=x1+RAIL,s=wireStyle(pr.l,st(id)==="down",pr.id);
+   W.append(sv("path",{d:`M${x1} ${q.cy}H${rx}V${p.cy}H${x2}`,fill:"none",stroke:s.c,"stroke-width":s.w,"stroke-dasharray":pr.l.approx?"3 4":null,"stroke-linejoin":"round"}));
+   if(blockedLink(pr.l)&&isBox(N.get(id)))W.append(sv("text",{x:rx+7,y:p.cy+13,"font-size":10.5,fill:"var(--warn)"},"bloccato da STP"));
+   const a=pname(N.get(pr.id),pr.pp),b=isBox(N.get(id))?pname(N.get(id),pr.cp):"";
+   const halo={stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round"};
+   if(a)W.append(sv("text",{x:rx+7,y:p.cy-4,"font-size":11,fill:"var(--soft)",...halo,...hot(pr.id,pr.pp)},cut(a,12)));
+   if(b)W.append(sv("text",{x:x2-7,y:p.cy-4,"font-size":11,fill:"var(--soft)","text-anchor":"end",...halo,...hot(id,pr.cp)},cut(b,12)));
+   if(s.t&&Math.max(s.t.t[0],s.t.t[1])>=1000)W.append(sv("text",{x:rx+7,y:p.cy+13,"font-size":10.5,fill:"var(--ink)"},"↓"+rate(s.t.t[0])+" ↑"+rate(s.t.t[1])))}
+  L.append(nodeG(id,p,hs.has(id)))}
+ const twins={};for(const l of extra){const a=pos.get(l.a),b=pos.get(l.b);if(!a||!b)continue;const s=wireStyle(l),pk=[l.a,l.b].sort().join(),bow=70+45*(twins[pk]=(twins[pk]??-1)+1);
+  const ya=rowY(a,l,l.a),yb=rowY(b,l,l.b);
+  X.append(sv("path",{d:`M${a.x} ${ya}C${a.x-bow} ${ya} ${b.x-bow} ${yb} ${b.x} ${yb}`,fill:"none",stroke:"var(--warn)","stroke-width":s.w,"stroke-dasharray":"7 4","data-extra":1}));
+  for(const[x,y]of[[a.x,ya],[b.x,yb]])T.append(sv("circle",{cx:x,cy:y,r:3.5,fill:"var(--warn)"}))}
+ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of pos.values()){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x+p.w+(p.b?40:0));y0=Math.min(y0,p.cy-p.h/2-(p.up||0));y1=Math.max(y1,p.cy+p.h/2+(p.dn||0)+(p.b?30:0))}
+ const m=$('#view [data-stp]')?32:0;bounds=pos.size?{x:x0-m,y:y0-m,w:x1-x0+2*m,h:y1-y0+2*m}:null;move();
+ if(focus)$$("#view [data-id]").find(e=>e.dataset.id===focus)?.focus({preventScroll:true});
+}
+function nodeG(id,p,hit){
+ const n=N.get(id),g=sv("g",{transform:`translate(${p.x} ${p.cy-p.h/2})`,"data-id":id,tabindex:0,role:"button","aria-label":title(n)+", "+KIND[n.type],style:"cursor:pointer"});
+ const on=id===sel;
+ if(isBox(n)){
+  g.append(sv("rect",{width:p.w,height:p.h,rx:4,fill:"var(--case)",stroke:on?"var(--accent)":hit?"var(--hit)":"var(--case)","stroke-width":on||hit?3:1}));
+  g.append(sv("circle",{cx:p.w-12,cy:14,r:4.5,fill:col(id)}));
+  g.append(sv("text",{x:11,y:19,"font-size":13,"font-weight":600,fill:"var(--case-ink)"},cut(title(n),30)));
+  const f=plate(n);g.append(sv("text",{x:11,y:35,"font-size":12,fill:"var(--case-ink)",opacity:.75},f.sub));
+  for(const q of f.panels){const ox=q.x+f.lw,oy=q.y+(f.kind?4:0);
+   if(f.kind){g.append(sv("rect",{x:q.x,y:q.y,width:f.pw,height:f.ph,rx:2,fill:"var(--slot)"}),sv("text",{x:q.x+f.lw/2,y:q.y+f.ph/2+4,"font-size":12,"font-weight":600,"text-anchor":"middle",fill:"var(--case-ink)"},q.g||"…"))}
+   for(const l of q.leds){const o=operOf(id,l.p),off=l.p.admin===2;const e=sv("rect",{x:ox+l.x,y:oy+l.y,width:7,height:7,rx:1,"data-port":id+"|"+l.p.i,fill:off?"none":blockedPort(id,l.p.i)?"var(--block)":o===1?"var(--up)":"var(--led-off)",stroke:off?"var(--led-off)":"none"});
+    e.append(sv("title",{},l.p.name+(l.p.alias?" ("+l.p.alias+")":"")+": "+(off?"disabilitata":blockedPort(id,l.p.i)?"bloccata da Spanning Tree":o===1?"collegata":"libera")));g.append(e)}}
+ }else{
+  g.append(sv("rect",{x:-2,y:1,width:p.w+6,height:22,rx:4,fill:hit?"var(--hit)":on?"var(--surface)":"var(--bg)",stroke:on?"var(--accent)":"none","stroke-width":2}));
+  g.setAttribute("transform",`translate(${p.x} ${p.cy-12})`);g.append(sv("path",{d:ICON[n.type]||ICON.host,transform:"translate(3 4)",fill:"none",stroke:col(id),"stroke-width":1.7,"stroke-linecap":"round","stroke-linejoin":"round"}));
+  const t=sv("text",{x:25,y:16.5,"font-size":13,fill:st(id)==="down"?"var(--down)":"var(--ink)","font-weight":n.type==="host"?400:600},cut(title(n),34));
+  if(n.ip&&n.ip!==title(n))t.append(sv("tspan",{dx:8,fill:hit?"var(--ink)":"var(--soft)","font-weight":400},n.ip));
+  if(guessText(n))t.append(sv("tspan",{dx:8,fill:hit?"var(--ink)":"var(--accent)","font-weight":400},guessText(n)));g.append(t)}
+ if(p.tags?.length){g.append(sv("rect",{y:p.h+2,width:p.w,height:p.dn-2,rx:4,fill:"var(--surface)",stroke:"var(--warn)","stroke-width":1}));
+  p.tags.forEach((t,i)=>{const e=sv("text",{x:11,y:p.h+17+i*17,"font-size":12,fill:"var(--ink)","data-tag":1});e.append(sv("tspan",{"font-weight":700},t.port),sv("tspan",{},t.to));if(t.st)e.append(sv("tspan",{fill:t.st.startsWith("attiva")?"var(--down)":"var(--warn)","font-weight":600}," · "+t.st));g.append(e)})}
+ if(p.b){const e=sv("g",{"data-balloon":1}),t0=-p.b.h;e.append(sv("path",{d:`M4 ${t0}H${p.b.w-4}a4 4 0 0 1 4 4V-12a4 4 0 0 1 -4 4H26L20 -2L14 -8H4a4 4 0 0 1 -4 -4V${t0+4}a4 4 0 0 1 4 -4Z`,fill:"var(--block)"}),
+   sv("text",{x:9,y:t0+14,"font-size":12,"font-weight":700,fill:"#231a08"},p.b.head));
+  p.b.rows.forEach((q,i)=>{const t=sv("text",{x:11,y:t0+14+(i+1)*16,"font-size":12,fill:"#231a08"});t.append(sv("tspan",{"font-weight":700},q.port),sv("tspan",{},q.to));e.append(t)});g.append(e)}
+ const c=(kids.get(id)||[]).length,sh=layout.vis(id).length;
+ if(c&&(sh<c||(kids.get(id)).some(layout.host))){const b=sv("g",{"data-fold":id,transform:`translate(${p.w+(isBox(n)?0:8)} ${isBox(n)?p.h/2:12})`});
+  const label=sh<c?"+"+(c-sh):"−",w=Math.max(16,label.length*7+8);b.append(sv("rect",{x:-w/2,y:-8,width:w,height:16,rx:8,fill:"var(--surface)",stroke:"var(--wire)"}),sv("text",{y:4,"font-size":11,"text-anchor":"middle",fill:"var(--ink)"},label));
+  b.append(sv("title",{},sh<c?"Mostra i dispositivi di "+title(n):"Nascondi i dispositivi di "+title(n)));g.append(b)}
+ return g}
+function move(){$("#view").setAttribute("transform",`translate(${view.x} ${view.y}) scale(${view.k})`)}
+function fit(){if(!bounds)return;const r=$("#map").getBoundingClientRect();if(!r.width)return;const k=Math.min(1.15,(r.width-70)/bounds.w,(r.height-90)/bounds.h);view.k=Math.max(k,.12);view.x=(r.width-bounds.w*view.k)/2-bounds.x*view.k;view.y=Math.max(20,(r.height-60-bounds.h*view.k)/2)-bounds.y*view.k;move()}
+function zoom(f,cx,cy){const r=$("#map").getBoundingClientRect();cx??=r.width/2;cy??=r.height/2;const k=Math.min(3,Math.max(.1,view.k*f));view.x=cx-(cx-view.x)*k/view.k;view.y=cy-(cy-view.y)*k/view.k;view.k=k;move()}
+function reveal(id){let p=parent.get(id),ch=false;let k=id;while(p){if(layout.host(k)&&!layout.open(p.id)){turn(p.id);ch=true}k=p.id;p=parent.get(k)}if(ch||!pos.has(id))layout();draw();const q=pos.get(id);if(!q)return;const r=$("#map").getBoundingClientRect();view.k=Math.max(view.k,.8);view.x=r.width/2-(q.x+q.w/2)*view.k;view.y=r.height/2-q.cy*view.k;move()}
+function setHosts(v){showHosts=v;flip.clear();store.set("hosts",v?"1":"0")}
+function turn(id){flip.delete(id)||flip.add(id)}
+function pick(id,go){sel=id;tab("det");if(go)reveal(id);else draw();details()}
+
+/* ---------- puntatore: sposta la vista, trascina un ramo, pizzica per zoomare ---------- */
+const map=$("#map"),ptr=new Map();let grab=null;
+map.addEventListener("pointerdown",e=>{if(e.button)return;map.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);const f=e.target.closest("[data-fold]"),n=e.target.closest("[data-id]");
+ grab={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y,id:n?.dataset.id,fold:f?.dataset.fold,port:e.target.closest("[data-port]")?.dataset.port,moved:false,dx:0,dy:0};if(ptr.size>1)grab=null});
+map.addEventListener("pointermove",e=>{if(!ptr.has(e.pointerId))return;const old=ptr.get(e.pointerId);
+ if(ptr.size===2){const o=[...ptr].find(([k])=>k!==e.pointerId)[1],d0=Math.hypot(old[0]-o[0],old[1]-o[1]),d1=Math.hypot(e.clientX-o[0],e.clientY-o[1]),r=map.getBoundingClientRect();if(d0)zoom(d1/d0,(e.clientX+o[0])/2-r.left,(e.clientY+o[1])/2-r.top)}
+ ptr.set(e.pointerId,[e.clientX,e.clientY]);if(!grab)return;const dx=e.clientX-grab.x,dy=e.clientY-grab.y;if(!grab.moved&&Math.hypot(dx,dy)<5)return;grab.moved=true;closePop();
+ if(grab.id&&grab.id!=="?"){dragging=true;const nx=dx/view.k,ny=dy/view.k;shift(grab.id,nx-grab.dx,ny-grab.dy);grab.dx=nx;grab.dy=ny;draw()}else{map.classList.add("pan");view.x=grab.vx+dx;view.y=grab.vy+dy;move()}});
+function drop(e){ptr.delete(e.pointerId);map.classList.remove("pan");const g=grab;grab=null;dragging=false;if(!g||e.type==="pointercancel")return;
+ if(g.moved){if(g.id&&g.id!=="?"){const o=S.offsets[g.id]||[0,0];S.offsets[g.id]=[o[0]+g.dx,o[1]+g.dy];run(api("offsets",{id:g.id,dx:o[0]+g.dx,dy:o[1]+g.dy}))}return}
+ if(g.port)return openPop(g.port,e.clientX,e.clientY);closePop();
+ if(g.fold)fold(g.fold);else if(g.id)pick(g.id);else{sel=null;draw();details()}}
+map.addEventListener("pointerup",drop);map.addEventListener("pointercancel",drop);
+map.addEventListener("wheel",e=>{e.preventDefault();closePop();const r=map.getBoundingClientRect();zoom(Math.exp(-e.deltaY*(e.deltaMode?.03:.0015)),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+map.addEventListener("keydown",e=>{const id=e.target.closest("[data-id]")?.dataset.id;if(id&&(e.key==="Enter"||e.key===" ")){e.preventDefault();pick(id)}});
+function fold(id){const a=pos.get(id),x=a.x,y=a.cy;turn(id);layout();const b=pos.get(id);view.x+=(x-b.x)*view.k;view.y+=(y-b.cy)*view.k;draw()} /* lo switch cliccato resta fermo sullo schermo */
+
+/* ---------- VLAN di una porta ---------- */
+function vlanBox(n,p){const box=el("div",{className:"vlans"}),group=p.lag&&!p.tag&&!p.untag?n.ports.find(q=>q.i===p.lag):null,q=group||p;
+ const names=t=>{const out=[];for(const x of t.split(", ").filter(Boolean)){const[a,b]=x.split("-").map(Number);if(b&&b-a>40){out.push([x,""]);continue}for(let v=a;v<=(b||a);v++)out.push([v,n.vlans?.[v]||""])}return out};
+ const row=(k,t,none)=>box.append(el("div",{className:"vk",textContent:k}),el("div",{className:"vv"},...(t?names(t).map(([v,m])=>el("span",{className:"chip"},el("b",{textContent:v}),m&&m.toLowerCase()!=="vlan"+v?" "+m:"")):[el("span",{className:"sub",textContent:none})])));
+ if(group)box.append(el("div",{className:"sub wide",textContent:"Fa parte di "+short(group.name)+": le VLAN sono quelle dell'aggregazione."}));
+ if(n.vlancfg){row("Untagged",q.untag,"nessuna");row("Tagged",q.tag,"nessuna");
+  if(p.pvid&&q.untag&&!names(q.untag).some(([v])=>v===p.pvid))box.append(el("div",{className:"bad wide",textContent:"PVID "+p.pvid+": diverso dalla VLAN untagged, da controllare."}))}
+ else{if(p.pvid)row("PVID",String(p.pvid),"");row("Viste passare",q.heard,"nessuna");
+  box.append(el("div",{className:"sub wide",textContent:"Lo switch non pubblica la configurazione via SNMP: non so quali siano tagged. L'elenco viene dalla tabella MAC e può essere incompleto."}))}
+ return box}
+let popKey=null;
+function closePop(){$("#pop").hidden=true;popKey=null}
+function openPop(key,x,y){const cut2=key.lastIndexOf("|"),n=N.get(key.slice(0,cut2)),p=portOf(n,+key.slice(cut2+1));if(!p)return;if(popKey===key)return closePop();popKey=key;
+ const o=operOf(n.id,p),nb=neighbours(n.id).filter(z=>z.mine===p.i&&N.has(z.o)),pop=$("#pop"),sp=p.speed>=1e9?p.speed/1e9+" Gb/s":p.speed?p.speed/1e6+" Mb/s":"";
+ pop.replaceChildren(el("button",{className:"px","aria-label":"Chiudi",textContent:"×",on:{click:closePop}}),el("b",{textContent:short(p.name)}),el("div",{className:"sub",textContent:title(n)+(p.alias?" · "+p.alias:"")}),
+  el("div",{className:"pst"},dot(blockedPort(n.id,p.i)?"block":o===1?"up":""),(p.admin===2?"Disabilitata":blockedPort(n.id,p.i)?"Bloccata da Spanning Tree":o===1?"Collegata":"Libera")+(o===1&&sp?" · "+sp:"")),
+  nb.length?el("div",{className:"sub",textContent:"Verso "+nb.slice(0,2).map(z=>title(N.get(z.o))+(z.his!=null?" ("+pname(N.get(z.o),z.his)+")":"")).join(", ")+(nb.length>2?" e altri "+(nb.length-2):"")}):p.peer&&blockedPort(n.id,p.i)?el("div",{className:"sub",textContent:"Verso "+farOf(n,p)}):"",vlanBox(n,p));
+ pop.hidden=false;const s=$("#stage").getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;pop.style.left=Math.max(8,Math.min(x-s.left+10,s.width-w-8))+"px";pop.style.top=Math.max(8,y-s.top+14+h>s.height-8?y-s.top-h-12:y-s.top+14)+"px"}
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closePop()});
+
+/* ---------- pannello ---------- */
+function tab(t){$$("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===t));["det","list","ev"].forEach(x=>$("#"+x).hidden=x!==t);({list:devices,ev:events}[t]||(()=>{}))()}
+$$("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
+const goTo=n=>el("button",{className:"linkish",textContent:title(n),on:{click:()=>pick(n.id,true)}});
+const dot=c=>el("span",{className:"dot "+c});
+function neighbours(id){return S.links.flatMap(l=>l.a===id?[{o:l.b,mine:l.ap,his:l.bp,l}]:l.b===id?[{o:l.a,mine:l.bp,his:l.ap,l}]:[])}
+let openPort=null;
+function guesses(d,n){const hub=n.type==="hub",g=n.guess||[];if(!hub&&!g.length)return;
+ d.append(el("h3",{textContent:hub?"Quale può essere il suo IP":"Potrebbe essere uno switch con SNMP spento"}));
+ if(hub&&n.hint)d.append(el("p",{className:"sub",textContent:n.hint}));
+ if(!g.length){d.append(el("p",{className:"sub",textContent:"Nessun candidato fra i dispositivi collegati. Può essere uno switch senza gestione, oppure con l'IP in una rete non analizzata."}));return}
+ g.forEach(x=>{const c=N.get(x.id),b=el("div",{className:"guess"});
+  b.append(el("div",{},hub&&c?el("button",{className:"linkish",textContent:x.ip||x.mac,on:{click:()=>pick(x.id,true)}}):el("b",{textContent:x.ip||x.mac}),` · ${x.level}`),el("ul",{},...x.why.map(w=>el("li",{textContent:w}))));
+  if(hub&&x.ip)b.append(el("div",{className:"acts"},el("a",{href:"http://"+x.ip,target:"_blank",rel:"noopener noreferrer",textContent:"Apri pagina web"}),el("button",{textContent:"Diagnosi SNMP",on:{click:()=>diag(x.ip)}})));
+  d.append(b)});
+ d.append(el("p",{className:"hint",textContent:"È un'ipotesi: conferma aprendo la pagina web. Se è uno switch, attiva SNMP e aggiorna la mappa."}))}
+function details(){
+ const d=$("#det");if(d.contains(document.activeElement)&&/INPUT|TEXTAREA/.test(document.activeElement.tagName)&&d.dataset.id===sel)return;
+ const top=d.dataset.id===sel?d.scrollTop:0;if(d.dataset.id!==(sel||""))openPort=null;d.dataset.id=sel||"";d.replaceChildren();const n=N.get(sel);
+ if(!n){d.append(el("p",{className:"sub",textContent:S.nodes.length?"Seleziona un dispositivo sulla mappa per vedere porte, traffico e collegamenti.":"Dopo aver creato la mappa qui compaiono i dettagli del dispositivo selezionato."}));return}
+ const s=S.status[n.id];d.append(el("h2",{textContent:title(n)}));
+ if(n.type==="cloud"){d.append(el("p",{className:"sub",textContent:n.descr}));return}
+ d.append(el("div",{className:"sub"},KIND[n.type]+(n.me?" · questo computer":"")));
+ const dl=el("dl"),row=(k,...v)=>v[0]&&dl.append(el("dt",{textContent:k}),el("dd",{},...v));
+ if(n.type!=="hub")row("Stato",dot(s?.s||""),(STATE[s?.s]||(n.ip?"In attesa di controllo":"Nessun indirizzo IP noto"))+(s?.rtt!=null?" · "+String(s.rtt).replace(".",",")+" ms":""));
+ row("IP",n.ips.slice(0,6).join(", ")+(n.ips.length>6?" e altri "+(n.ips.length-6):""));row("MAC",n.macs[0]);row("Produttore",n.vendor);
+ if(!isBox(n))neighbours(n.id).slice(0,6).forEach(x=>row("Collegato a",goTo(N.get(x.o)),x.his!=null?" porta "+pname(N.get(x.o),x.his):"",x.l.approx?" (posizione probabile)":""));
+ row("VLAN",n.vlan&&String(n.vlan));row("Descrizione",n.descr);row("Luogo",n.location);if(n.last)row("Visto",when(n.last));d.append(dl);
+ const acts=el("div",{className:"acts"});
+ if(n.ip)acts.append(el("a",{href:"http://"+n.ip,target:"_blank",rel:"noopener noreferrer",textContent:"Apri pagina web"}));
+ if(["host","printer"].includes(n.type)&&n.macs[0])acts.append(el("button",{textContent:"Accendi (WoL)",on:{click:()=>run(api("wol",{id:n.id}).then(()=>notice("Pacchetto Wake-on-LAN inviato.")))}}));
+ if(isBox(n)&&S.root!==n.id)acts.append(el("button",{textContent:"Usa come radice",on:{click:()=>run(api("root",{id:n.id}).then(fit))}}));
+ if(st(n.id)!=="up"&&n.type!=="hub")acts.append(el("button",{textContent:"Rimuovi",on:{click:()=>{const i=sel;sel=null;run(api("delete",{id:i}))}}}));
+ if(n.type==="hub"||n.ip)acts.append(el("button",{textContent:"Diagnosi SNMP",on:{click:()=>diag(n.ip)}}));
+ d.append(acts);
+ if(isBox(n))ports(d,n);
+ guesses(d,n);
+ const save=k=>e=>run(api("node",{id:n.id,[k]:e.target.type==="checkbox"?e.target.checked:e.target.value}));
+ d.append(el("h3",{textContent:"Annotazioni"}),el("label",{htmlFor:"nL",textContent:"Nome sulla mappa"}),el("input",{id:"nL",value:n.label,placeholder:n.name||n.ip,on:{change:save("label")}}),el("label",{htmlFor:"nN",textContent:"Nota"}),el("textarea",{id:"nN",rows:2,value:n.note,on:{change:save("note")}}));
+ if(n.type!=="hub")d.append(el("label",{className:"chk"},el("input",{type:"checkbox",checked:n.watch,on:{change:save("watch")}}),"Avvisa via email se cambia stato"));
+ d.scrollTop=top}
+function ports(d,n){
+ const nb=neighbours(n.id),ph=physical(n),list=n.ports.filter(p=>ph.includes(p)||p.type===161||nb.some(x=>x.mine===p.i)),up=ph.filter(p=>operOf(n.id,p)===1).length;
+ d.append(el("h3",{textContent:`Porte: ${up} collegate su ${ph.length}`}));
+ const X=parts(n),of=new Map();X.groups.forEach(g=>g.ports.forEach(q=>of.set(q.p,g.g)));
+ if(X.kind){const hw=n.hw||{},ul=el("tbody");X.groups.forEach(g=>{const e=X.kind==="stack"?(hw.units||[]).find(u=>String(u.pos)===g.g):(hw.modules||[]).find(m=>g.g&&new RegExp("(^|[^A-Za-z0-9])"+g.g.replace("/","\\/")+"$","i").test(m.name));
+   ul.append(el("tr",{},el("td",{textContent:partName(X,g.g)}),el("td",{},e?e.model||e.descr:"",e?.serial?el("div",{className:"sub",textContent:"S/N "+e.serial}):""),el("td",{className:"num",textContent:g.ports.filter(q=>operOf(n.id,q.p)===1).length+" su "+g.ports.length})))});
+  d.append(el("table",{},el("thead",{},el("tr",{},el("th",{textContent:X.kind==="stack"?"Unità dello stack":"Modulo"}),el("th",{textContent:"Modello"}),el("th",{className:"num",textContent:"Collegate"}))),ul),el("h3",{textContent:"Collegamenti"}))}
+ list.sort((a,b)=>portRank(n,a.i)-portRank(n,b.i));
+ let head=null;const tb=el("tbody");list.forEach(p=>{const t=S.traffic[n.id+"|"+p.i],o=operOf(n.id,p),who=nb.filter(x=>x.mine===p.i);
+  if(o!==1&&!who.length&&!p.alias)return;
+  const h=of.has(p)?of.get(p):"\u0000";if(X.kind&&h!==head){head=h;tb.append(el("tr",{className:"grp"},el("td",{colSpan:3,textContent:h==="\u0000"?"Aggregazioni e altre":partName(X,h)})))}
+  tb.append(el("tr",{},el("td",{title:p.descr},dot(blockedPort(n.id,p.i)?"block":o===1?"up":""),el("button",{className:"linkish",textContent:short(p.name),title:"Mostra andamento",on:{click:()=>{openPort=openPort===p.i?null:p.i;details()}}}),p.pvid?el("div",{className:"sub",textContent:"VLAN "+p.pvid}):"",blockedPort(n.id,p.i)?el("div",{className:"blk",textContent:"Bloccata da STP → "+farOf(n,p)+(p.stpv?" (VLAN "+p.stpv.slice(0,8).join(", ")+(p.stpv.length>8?"…":"")+")":"")}):"",t&&(t[2]||t[3])?el("div",{className:"bad",textContent:`${t[2]} errori, ${t[3]} scartati`}):""),
+   el("td",{},...who.flatMap((x,i)=>[i?el("br"):"",goTo(N.get(x.o))]),p.alias?el("div",{className:"sub",textContent:p.alias}):""),
+   el("td",{className:"num"},t?"↓ "+rate(t[0]):"",el("br"),t?"↑ "+rate(t[1]):"")));
+  if(openPort===p.i){const c=el("td",{colSpan:3});c.append(vlanBox(n,p));tb.append(el("tr",{},c));spark(c,n.id,p)}});
+ d.append(el("table",{},el("thead",{},el("tr",{},el("th",{textContent:"Porta"}),el("th",{textContent:"Collegato"}),el("th",{className:"num",textContent:"Traffico"}))),tb));
+ const free=list.length-[...tb.children].filter(r=>r.children.length===3).length;if(free)d.append(el("p",{className:"hint",textContent:free===1?"1 porta libera non elencata.":free+" porte libere non elencate."}))}
+async function spark(c,id,p){let h;try{h=await(await fetch(`/api/history?id=${encodeURIComponent(id)}&if=${p.i}`)).json()}catch(e){return}
+ if(h.length<2){c.append(el("span",{className:"sub",textContent:"L'andamento appare dopo qualche rilevazione."}));return}
+ const W=330,H=70,m=Math.max(...h.map(x=>Math.max(x[1],x[2])),1),t0=h[0][0],t1=h[h.length-1][0]||t0+1,s=sv("svg",{viewBox:`0 0 ${W} ${H}`,width:"100%",role:"img","aria-label":"Andamento del traffico"});
+ const line=(k,color)=>sv("polyline",{points:h.map(x=>((x[0]-t0)/((t1-t0)||1)*W).toFixed(1)+","+(H-3-x[k]/m*(H-8)).toFixed(1)).join(" "),fill:"none",stroke:color,"stroke-width":1.8});
+ s.append(sv("line",{x1:0,x2:W,y1:H-2,y2:H-2,stroke:"var(--line)"}),line(1,"var(--accent)"),line(2,"var(--warn)"));
+ c.append(s,el("div",{className:"hint"},el("span",{textContent:"↓ ricevuto",style:"color:var(--accent)"})," ",el("span",{textContent:"↑ inviato",style:"color:var(--warn)"}),` · massimo ${rate(m)} · dalle ${new Date(t0*1000).toLocaleTimeString("it-IT",{hour:"2-digit",minute:"2-digit"})}`))}
+const ipKey=n=>n.ip?n.ip.split(".").reduce((a,b)=>a*256+ +b,0):1e12;
+function devices(){const b=$("#list"),top=b.scrollTop,ns=S.nodes.filter(n=>n.type!=="hub"&&(!hits.length&&!$("#q").value.trim()||hits.includes(n.id))).sort((a,b)=>ipKey(a)-ipKey(b));
+ b.replaceChildren(ns.length?el("table",{},el("thead",{},el("tr",{},el("th",{textContent:"Dispositivo"}),el("th",{textContent:"Collegato a"}))),el("tbody",{},...ns.map(n=>{const x=neighbours(n.id).find(x=>x.his!=null)||neighbours(n.id)[0];
+ return el("tr",{className:"go",on:{click:()=>pick(n.id,true)}},el("td",{},dot(st(n.id)),el("button",{className:"linkish",textContent:title(n)}),el("div",{className:"sub",textContent:n.ip||n.macs[0]||""})),el("td",{},x?title(N.get(x.o)):"",x&&x.his!=null?el("div",{className:"sub",textContent:"porta "+pname(N.get(x.o),x.his)}):""))}))):el("p",{className:"sub",textContent:"Nessun dispositivo da mostrare."}));b.scrollTop=top}
+function events(){const b=$("#ev"),top=b.scrollTop;b.replaceChildren(...(S.events.length?[...S.events].reverse().map(e=>el("div",{className:"ev"},dot(e.kind),el("time",{textContent:when(e.t)}),e.node&&N.has(e.node)?el("button",{className:"linkish",textContent:e.msg,on:{click:()=>pick(e.node,true)}}):el("span",{textContent:e.msg}))):[el("p",{className:"sub",textContent:"Qui compaiono dispositivi nuovi, spenti o spostati di porta."})]));b.scrollTop=top}
+function bar(){const b=$("#bar"),s=S.scan;b.hidden=!s.running&&!s.error&&!note;b.className=s.error&&!note&&!s.running?"err":"";
+ if(s.running)b.replaceChildren(el("progress",{max:100,value:s.pct,"aria-label":"Avanzamento"}),el("span",{textContent:s.msg}));else b.replaceChildren(note||s.error||"");
+ $("#scan").textContent=s.running?"Interrompi":S.settings?.selected?.length?"Aggiorna mappa":"Cerca switch"}
+function counts(){const c={up:0,down:0,o:0};S.nodes.forEach(n=>{if(n.type!=="hub")c[st(n.id)==="up"?"up":st(n.id)==="down"?"down":"o"]++});
+ $("#counts").replaceChildren(...(S.nodes.length?[el("span",{title:"Switch letti via SNMP"},S.nodes.filter(isBox).length+" switch"),el("span",{title:"Attivi"},dot("up"),c.up+" attivi"),el("span",{},dot("down"),c.down+" non rispondono"),el("span",{title:"Senza IP noto o che ignorano il ping"},dot(""),c.o+" senza risposta nota")]:[]))}
+
+/* ---------- ricerca ---------- */
+function search(){const q=$("#q").value.trim().toLowerCase(),m=q.replace(/[^0-9a-f]/g,"");hits=!q?[]:S.nodes.filter(n=>[n.label,n.name,n.vendor,...(n.guess||[]).map(g=>g.ip),n.descr,n.location,n.note,...n.ips,...n.ports.map(p=>p.alias)].some(v=>v&&v.toLowerCase().includes(q))||(m.length>=4&&/^[0-9a-f:.\-]+$/.test(q)&&n.macs.some(x=>x.replace(/:/g,"").includes(m)))).map(n=>n.id);
+ $("#hits").textContent=q?(hits.length||"nessuno"):""}
+$("#q").addEventListener("input",()=>{hitAt=-1;search();draw();if(!$("#list").hidden)devices()});
+$("#q").addEventListener("keydown",e=>{if(e.key==="Enter"&&hits.length){hitAt=(hitAt+1)%hits.length;pick(hits[hitAt],true)}});
+
+/* ---------- comandi ---------- */
+$("#scan").onclick=()=>run(api(S.scan.running?"cancel":"scan"));
+
+/* ---------- clienti ---------- */
+const dc=$("#dCli");
+async function cliDo(cmd,d,stay){$("#cErr").textContent="";try{if(!stay){fitted=false;sel=null;flip.clear();closePop()}await api(cmd,d);if(stay)await cliList();else dc.close()}catch(e){$("#cErr").textContent=e.message}}
+async function cliList(){const l=(await api("clients",{})).list;$("#cList").replaceChildren(...l.map(c=>{
+ const go=el("button",{type:"button",className:"go",on:{click:()=>c.open?dc.close():cliDo("open",{client:c.id})}},el("b",{textContent:c.name}),el("span",{className:"sub",textContent:c.open?"aperto":c.last?"mappa del "+new Date(c.last*1000).toLocaleDateString("it-IT"):"senza mappa"}));
+ const ren=el("button",{type:"button",textContent:"Rinomina",on:{click:()=>{if(ren.ok)return ren.ok();const i=el("input",{value:c.name,maxLength:80,"aria-label":"Nuovo nome"}),ok=()=>cliDo("rename",{client:c.id,name:i.value},true);go.replaceWith(i);i.focus();i.select();ren.textContent="Salva";ren.ok=ok;i.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();ok()}}}}});
+ const del=el("button",{type:"button",textContent:"Elimina",on:{click:()=>{if(del.dataset.sure)return cliDo("forget",{client:c.id},true);del.dataset.sure=1;del.textContent="Elimino tutto?";del.classList.add("bad");setTimeout(()=>{delete del.dataset.sure;del.textContent="Elimina";del.classList.remove("bad")},4000)}}});
+ return el("div",{className:"cli"},go,ren,del)}));$("#cNo").hidden=!S.opened}
+async function openCli(){$("#cErr").textContent="";$("#cName").value="";if(!dc.open)dc.showModal();try{await cliList()}catch(e){$("#cErr").textContent=e.message}if(!$("#cList").children.length)$("#cName").focus()}
+$("#bCli").onclick=openCli;$("#cNo").onclick=()=>dc.close();dc.addEventListener("cancel",e=>{if(!S.opened)e.preventDefault()});dc.addEventListener("close",()=>{if(S.loaded&&!S.opened)openCli()});
+$("#cNew").addEventListener("submit",e=>{e.preventDefault();cliDo("new",{name:$("#cName").value})});$("#cTemp").onclick=()=>cliDo("new",{temp:true});$("#cDemo").onclick=()=>cliDo("demo",{on:true});
+
+/* ---------- scelta degli switch ---------- */
+let chosen=new Set();
+function openPick(){const f=S.found||[],prev=S.settings?.selected||[];chosen=new Set(prev.length?prev.filter(i=>f.some(x=>x.ip===i)):f.filter(x=>x.switch).map(x=>x.ip));$("#pErr").textContent="";drawPick();if(!$("#dPick").open)$("#dPick").showModal()}
+function drawPick(){const f=S.found||[],prev=S.settings?.selected||[],a=f.filter(x=>x.switch),b=f.filter(x=>!x.switch);
+ $("#pSub").textContent=f.length?`${a.length} switch con SNMP funzionante in ${S.settings.ranges}. Verranno letti solo quelli selezionati.`:"Non ho ancora cercato gli switch in questa rete.";
+ const row=x=>{const c=el("input",{type:"checkbox",checked:chosen.has(x.ip),"aria-label":"Seleziona "+(x.name||x.ip),on:{change:e=>{e.target.checked?chosen.add(x.ip):chosen.delete(x.ip);goLabel()}}});
+  return el("tr",{className:"pickrow",on:{click:e=>{if(e.target!==c)c.click()}}},el("td",{},c),el("td",{},el("b",{textContent:x.name||x.ip}),x.missing?el("div",{className:"bad",textContent:"ora non risponde"}):prev.length&&!prev.includes(x.ip)&&x.switch?el("div",{className:"sub",textContent:"non selezionato"}):""),el("td",{textContent:x.ip}),el("td",{className:"wrap",textContent:x.descr.split("\n")[0].slice(0,90)}),el("td",{className:"num",textContent:x.ports||""}),el("td",{className:"mono",textContent:x.mac}),el("td",{className:x.table?"":"bad",textContent:x.table?"sì":"no"}))};
+ const table=l=>el("table",{},el("thead",{},el("tr",{},...["","Nome","IP","Modello","Porte","MAC","Tabella MAC"].map((t,i)=>el("th",{textContent:t,className:i===4?"num":""})))),el("tbody",{},...l.map(row)));
+ $("#pList").replaceChildren(...(a.length?[table(a)]:[el("p",{className:"sub",textContent:f.length?"Nessuno di questi apparati si presenta come switch.":"Premi Cerca di nuovo per avviare la ricerca."})]),
+  ...(b.length?[el("details",{},el("summary",{textContent:`Altri apparati SNMP (${b.length})`}),el("p",{className:"hint",textContent:"Router e firewall sono utili solo per associare gli IP ai MAC: non cambiano i collegamenti."}),table(b))]:[]));goLabel()}
+function goLabel(){const n=chosen.size;$("#pGo").textContent=n===1?"Crea la mappa con 1 apparato":`Crea la mappa con ${n} apparati`;$("#pGo").disabled=!n}
+$("#pAll").onclick=()=>{(S.found||[]).filter(x=>x.switch).forEach(x=>chosen.add(x.ip));drawPick()};$("#pNone").onclick=()=>{chosen.clear();drawPick()};
+$("#pAgain").onclick=()=>{$("#dPick").close();run(api("discover"))};$("#pNo").onclick=()=>$("#dPick").close();
+$("#pGo").onclick=async()=>{try{fitted=false;await api("select",{ips:[...chosen]});$("#dPick").close()}catch(e){$("#pErr").textContent=e.message}};
+$("#bPick").onclick=$("#ePick").onclick=openPick;
+
+/* ---------- tabella switch / MAC / porta ---------- */
+let rows=[];
+$("#bTab").onclick=async()=>{try{rows=await(await fetch("/api/tabella")).json()}catch(e){return notice("Non riesco a leggere la tabella.")}
+ const sw=[...new Map(rows.map(x=>[x.swip,x.sw])).entries()];$("#tSw").replaceChildren(el("option",{value:"",textContent:"Tutti gli switch"}),...sw.map(([ip,n])=>el("option",{value:ip,textContent:n===ip?ip:n+" ("+ip+")"})));
+ const c=N.get(sel);if(c&&sw.some(([ip])=>c.ips.includes(ip)))$("#tSw").value=sw.find(([ip])=>c.ips.includes(ip))[0];
+ $("#tQ").value="";drawTab();$("#dTab").showModal()};
+function drawTab(){const ip=$("#tSw").value,q=$("#tQ").value.trim().toLowerCase(),hex=q.replace(/[^0-9a-f]/g,""),byMac=hex.length>=4&&/^[0-9a-f:.\-]+$/.test(q);
+ const l=rows.filter(x=>(!ip||x.swip===ip)&&(!q||[x.sw,x.port,x.ip,x.name,x.vendor,x.mac].some(v=>v&&v.toLowerCase().includes(q))||byMac&&x.mac.replace(/:/g,"").includes(hex))),max=500;
+ $("#tSub").textContent=rows.length?`${l.length} righe su ${rows.length}`+(l.length>max?`, mostro le prime ${max}: usa il filtro o scarica il CSV.`:". La mappa è ricavata solo da questi dati."):"La tabella si riempie quando crei la mappa.";
+ $("#tList").replaceChildren(l.length?el("table",{},el("thead",{},el("tr",{},...["Switch","Porta fisica","MAC","VLAN","IP","Nome","Produttore"].map(t=>el("th",{textContent:t})))),el("tbody",{},...l.slice(0,max).map(x=>el("tr",{className:"go",on:{click:()=>{if(x.id&&N.has(x.id)){$("#dTab").close();pick(x.id,true)}}}},el("td",{textContent:x.sw}),el("td",{},el("b",{textContent:x.port})),el("td",{className:"mono",textContent:x.mac}),el("td",{textContent:x.vlan??""}),el("td",{textContent:x.ip}),el("td",{textContent:x.name+(x.isw?" (switch)":"")}),el("td",{textContent:x.vendor}))))):el("p",{className:"sub",textContent:rows.length?"Nessuna riga corrisponde al filtro.":"Nessun dato."}))}
+$("#tSw").onchange=$("#tQ").oninput=drawTab;$("#tNo").onclick=()=>$("#dTab").close();$("#tCsv").onclick=()=>save("/api/tabella.csv","tabella_mac.csv");
+$("#fit").onclick=fit;$("#zin").onclick=()=>zoom(1.3);$("#zout").onclick=()=>zoom(1/1.3);
+$("#tHost").onclick=()=>{setHosts(!layout.full());layout();draw();fit()};
+$("#tTraf").onclick=()=>{showTraffic=!showTraffic;store.set("traffic",showTraffic?"1":"0");$("#tTraf").setAttribute("aria-pressed",showTraffic);layout();draw()};
+$("#tidy").onclick=()=>run(api("offsets",{reset:true}).then(fit));
+$("#eDemo").onclick=()=>{fitted=false;run(api("demo",{on:true}))};$("#noDemo").onclick=()=>{fitted=false;sel=null;run(api("demo",{on:false}))};
+$("#theme").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=t;store.set("theme",t)};
+document.documentElement.dataset.theme=store.get("theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");
+$("#tTraf").setAttribute("aria-pressed",showTraffic);
+const F=$("#fSet"),dlg=$("#dlg");
+function openSet(){const s=S.settings;for(const k of["ranges","communities","version","interval","rescan"])F.elements[k].value=s[k];for(const[k,v]of Object.entries(s.smtp))k==="on"?F.elements.on.checked=v:F.elements[k].value=v;F.elements.identify.checked=s.identify;F.elements.smtp_password.value="";$("#sErr").textContent="";dlg.showModal()}
+function diag(ip){openSet();$("#dg").open=true;$("#dOut").hidden=true;$("#dIp").value=ip;if(ip)$("#dGo").click();else $("#dIp").focus()}
+$("#dGo").onclick=async()=>{const o=$("#dOut");o.hidden=false;o.textContent="Controllo in corso, può richiedere fino a un minuto.";$("#dGo").disabled=true;try{const v=k=>F.elements[k].value.trim();await api("settings",{ranges:v("ranges"),communities:v("communities"),version:v("version")});o.textContent=(await api("diag",{ip:$("#dIp").value})).text}catch(e){o.textContent=e.message}$("#dGo").disabled=false};
+$("#dIp").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("#dGo").click()}});
+async function saveSet(then,msg){const v=k=>F.elements[k].value.trim(),d={identify:F.elements.identify.checked,smtp:{on:F.elements.on.checked}};["ranges","communities","version","interval","rescan"].forEach(k=>d[k]=v(k));["host","port","tls","user","sender","to"].forEach(k=>d.smtp[k]=v(k));if(F.elements.smtp_password.value)d.smtp_password=F.elements.smtp_password.value;
+ const e=$("#sErr");e.className="";e.textContent=msg||"";try{await api("settings",d);if(then)await api(then);if(msg)e.textContent="Email inviata.";else dlg.close()}catch(x){e.className="bad";e.textContent=x.message}}
+$("#bSet").onclick=$("#eSet").onclick=openSet;$("#sNo").onclick=()=>dlg.close();$("#sOk").onclick=()=>saveSet();$("#sGo").onclick=()=>{fitted=false;saveSet("discover")};$("#mTest").onclick=()=>saveSet("testmail","Invio in corso");
+F.addEventListener("submit",e=>{e.preventDefault();saveSet()});
+const mb=$("#bExp"),mm=$("#menu>div");mb.onclick=()=>{mm.hidden=!mm.hidden;mb.setAttribute("aria-expanded",!mm.hidden)};
+document.addEventListener("click",e=>{if(!e.target.closest("#menu")){mm.hidden=true;mb.setAttribute("aria-expanded",false)}});
+function save(url,name){const a=el("a",{href:url,download:name});document.body.append(a);a.click();a.remove()}
+function svgText(){const c=map.cloneNode(true),b=bounds,p=24,cs=getComputedStyle(document.documentElement);c.setAttribute("viewBox",`${b.x-p} ${b.y-p} ${b.w+p*2} ${b.h+p*2}`);c.setAttribute("width",b.w+p*2);c.setAttribute("height",b.h+p*2);c.querySelector("#view").removeAttribute("transform");
+ c.querySelectorAll("[data-fold]").forEach(x=>x.remove());c.prepend(sv("rect",{x:b.x-p,y:b.y-p,width:b.w+p*2,height:b.h+p*2,fill:"var(--bg)"}));
+ return new XMLSerializer().serializeToString(c).replace(/var\((--[\w-]+)\)/g,(_,v)=>cs.getPropertyValue(v).trim()).replace("<svg ",`<svg font-family="Segoe UI, system-ui, sans-serif" `)}
+mm.onclick=e=>{const x=e.target.dataset.x;if(!x)return;mm.hidden=true;if(x==="mac")return save("/api/tabella.csv","tabella_mac.csv");if(x==="csv")return save("/api/dispositivi.csv","dispositivi.csv");if(x==="help")return save("/api/assistenza.json","mappalan_assistenza.json");if(!bounds)return notice("Non c'è ancora una mappa da esportare.");if(x==="print"){fit();return print()}
+ const u=URL.createObjectURL(new Blob([svgText()],{type:"image/svg+xml"}));if(x==="svg")save(u,"mappa.svg");
+ else{const i=new Image();i.onload=()=>{const k=Math.min(2,8000/Math.max(i.width,i.height)),c=el("canvas",{width:i.width*k,height:i.height*k});c.getContext("2d").drawImage(i,0,0,c.width,c.height);c.toBlob(b=>{const v=URL.createObjectURL(b);save(v,"mappa.png");setTimeout(()=>URL.revokeObjectURL(v),5000)})};i.src=u}setTimeout(()=>URL.revokeObjectURL(u),10000)};
+document.addEventListener("keydown",e=>{if(e.key==="/"&&!/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){e.preventDefault();$("#q").focus()}});
+
+/* ---------- aggiornamento ---------- */
+let timer,busy=null;
+function tick(){return busy=(busy||Promise.resolve()).then(load)}
+async function load(){clearTimeout(timer);try{const r=await fetch("/api/state?rev="+S.rev);if(r.status===403)throw 403;if(!r.ok)throw 0;const d=await r.json(),fresh=!!d.nodes||JSON.stringify([d.stp,d.oper])!==JSON.stringify([S.stp,S.oper]);if(tick.off){tick.off=false;note=""}
+  const news=S.loaded&&d.cid===S.cid&&d.demo===S.demo&&d.found_at&&d.found_at!==S.found_at&&!d.scan.error;Object.assign(S,d);S.loaded=true;if(news)openPick();$("#bCli").hidden=S.demo||!S.opened;$("#bCli").textContent=S.client||"Mappa precedente";if(!S.opened&&!dc.open)openCli();
+  if(!dragging){if(fresh){if(!fitted&&S.nodes.length>250){showHosts=false;flip.clear();flip.add(S.root)}layout();search()}
+   draw();if(!fitted&&S.nodes.length){fitted=true;fit()}}
+  if(sel&&!N.has(sel))sel=null;
+  $("#empty").hidden=S.nodes.length>0||S.scan.running;$("#ePick").hidden=!S.found?.length;$("#noDemo").hidden=!S.demo;$("#legend").hidden=!S.nodes.some(isBox);$("#tools").hidden=!S.nodes.length&&!S.demo;
+  bar();counts();if(!$("#det").hidden)details();if(!$("#list").hidden)devices();if(!$("#ev").hidden)events();
+ }catch(e){if(e!==0&&e!==403&&!(e instanceof TypeError))console.error(e);tick.off=true;note=e===403?"MappaLAN è stato riavviato: usa il nuovo collegamento mostrato nella sua finestra.":"Programma non raggiungibile: controlla che MappaLAN sia ancora in esecuzione.";bar()}
+ timer=setTimeout(tick,S.scan.running?700:3000)}
+addEventListener("resize",()=>{if(bounds)move()});tick();
+</script>
+</body>
+</html>

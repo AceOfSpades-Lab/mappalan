@@ -1,0 +1,52 @@
+# MappaLAN
+
+Programma in stile LanTopoLog 2: legge via SNMP gli switch scelti dall'utente e disegna la topologia fisica in una pagina web locale. Un solo file Python senza librerie esterne (Python 3.8 o successivo), usato da un tecnico nelle reti dei clienti, su Windows, con:
+
+    irm https://raw.githubusercontent.com/AceOfSpades-Lab/mappalan/main/avvia.ps1 | iex
+
+Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche interfaccia, messaggi e commenti sono in italiano.
+
+## File
+
+- `sorgenti/core.py`: motore SNMP, topologia, server web, rete demo. Qui sta `VERSION`.
+- `sorgenti/page.html`: interfaccia (JavaScript e SVG senza librerie). Riporta "Versione X.Y".
+- `sorgenti/avvia.tpl`: modello di `avvia.ps1`. `sorgenti/oui.b85`: produttori dei MAC, compressi.
+- `mappalan.py` e `avvia.ps1` sono **generati** da `python build.py`: non modificarli a mano.
+- `prove/`: prove. `prove/immagini.py` rifà le immagini del README dalla rete demo.
+
+## Regole dell'utente
+
+1. **Dopo ogni modifica si pubblica su GitHub** (repository `AceOfSpades-Lab/mappalan`, pubblico), salvo che dica "non caricare". Non si pubblica se le prove falliscono.
+2. **Mai dati di clienti nel repository**: nomi, IP, community, mappe, CSV, immagini di reti vere. File del genere solo in `privato/`, esclusa da git. Le immagini si fanno solo con `--demo`.
+3. La topologia si ricava **solo** dalla tabella MAC (switch, MAC, porta fisica) degli switch selezionati. Niente LLDP o CDP.
+4. Gli switch si scelgono da un elenco di quelli trovati con SNMP funzionante.
+5. Porte bloccate da STP: fumetto arancione sopra lo switch, con porta e altro capo. Linee gialle tutte dello stesso spessore, dal bordo sotto dello switch, che non passano mai sotto uno switch né rientrano in quello di partenza.
+6. Le porte sono disegnate nell'ordine del frontale vero, non in quello SNMP.
+7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch solo i suoi.
+8. Clic su una porta: popup con VLAN untagged e tagged.
+9. Ogni cliente ha un archivio separato; prima della scelta non si interroga nulla in rete.
+10. Non chiedere mai password o token. Incollare tabelle ARP o leggere SNMP dal firewall: accantonato per prudenza, non proporlo come attivo.
+
+## Pubblicare
+
+1. Aumenta `VERSION` in `core.py` e "Versione" in `page.html`, poi `python build.py`.
+2. `python prove/tutte.py` (circa 6 minuti, serve `pip install playwright` e Chrome installato).
+3. Controlla che nel commit non ci siano dati di clienti.
+4. Commit "MappaLAN X.Y: cosa cambia", push su `main`, e **subito dopo** tag `vX.Y` con release: `avvia.ps1` scarica `mappalan.py` da quel tag e ne controlla l'impronta, quindi senza tag il comando non aggiorna.
+5. Verifica che `mappalan.py` scaricato dal tag sia identico, poi di' all'utente cosa è cambiato.
+
+I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta non corrisponde. Se cambi versione di Python in `avvia.tpl`, prendi l'impronta SHA-256 del pacchetto "embeddable" dalla pagina ufficiale di python.org.
+
+## Da sapere sul codice
+
+- SNMP scritto a mano, v1 e v2c; della v3 si rileva solo la presenza.
+- Sugli HP la tabella MAC riporta il FID, non la VLAN: si converte con dot1qVlanFdbId.
+- "Switch non gestito" fra due switch: attenzione ai falsi dovuti a dispositivi che si spostano. Ci sono filtri e una seconda lettura dopo 20 secondi (`_confirm`).
+- Gli apparati possono mandare valori anomali: usare `nums()` per i numeri e `quad()` per gli IP.
+- Sicurezza della pagina: chiave nel collegamento che diventa cookie, controllo di Host e dell'intestazione `X-MappaLAN`, nessun `innerHTML`.
+
+## Stato (28 dicembre 2026)
+
+- Pubblicata la 3.8. Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Da confermare su apparati veri: lettura delle VLAN (HP, MikroTik, Cisco).
+- Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.
