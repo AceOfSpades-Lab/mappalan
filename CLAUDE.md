@@ -20,7 +20,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 2. **Mai dati di clienti nel repository**: nomi, IP, community, mappe, CSV, immagini di reti vere. File del genere solo in `privato/`, esclusa da git. Le immagini si fanno solo con `prove/rete_demo.py`.
 3. La topologia si ricava **solo** dalla tabella MAC (switch, MAC, porta fisica) degli switch selezionati. Niente LLDP o CDP.
 4. Gli switch si scelgono da un elenco di quelli trovati con SNMP funzionante.
-5. Porte bloccate da STP: fumetto arancione sopra lo switch, con porta e altro capo. Linee gialle tutte dello stesso spessore, dal bordo sotto dello switch, che non passano mai sotto uno switch né rientrano in quello di partenza.
+5. Porte bloccate da STP: fumetto arancione sopra lo switch, con porta e altro capo. Linee gialle tutte dello stesso spessore, dal bordo sotto dello switch, che non passano mai sotto uno switch né rientrano in quello di partenza. **Tutte le linee, di ogni colore, sono squadrate**: solo tratti orizzontali e verticali, angoli vivi.
 6. Le porte sono disegnate nell'ordine del frontale vero, non in quello SNMP.
 7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch solo i suoi.
 8. Clic su una porta: popup con VLAN untagged e tagged.
@@ -44,11 +44,12 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 - Sugli HP la tabella MAC riporta il FID, non la VLAN: si converte con dot1qVlanFdbId.
 - "Switch non gestito" fra due switch: attenzione ai falsi dovuti a dispositivi che si spostano. Ci sono filtri e una seconda lettura dopo 20 secondi (`_confirm`).
 - Due switch possono avere un cavo per ogni rete (bridge separati sui MikroTik, VLAN su porte diverse) e vedersi su piu' porte: l'albero segue la rete di gestione, gli altri sono "secondi cavi" (`second`). Prova: `reti_separate`.
+- Una porta bloccata che indica se stessa come altro capo e' quasi sempre appena collegata: si segnala solo dopo un minuto (`echo_port`). Prova: `porta_in_attesa`.
 - Gli apparati possono mandare valori anomali: usare `nums()` per i numeri e `quad()` per gli IP.
 - Sicurezza della pagina: chiave nel collegamento che diventa cookie, controllo di Host e dell'intestazione `X-MappaLAN`, nessun `innerHTML`.
 
 ## Stato (28 dicembre 2026)
 
-- Pubblicata la 3.11 (secondi cavi e reti separate fra gli stessi switch). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.12 (linee squadrate, falsi anelli STP). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (HP, MikroTik, Cisco).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

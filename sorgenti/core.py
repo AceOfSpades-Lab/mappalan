@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.11"
+VERSION = "3.12"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -548,13 +548,15 @@ def collect(net, ip, comm):
     d["stp"], d["stp_vlans"], d["desig"] = {}, {}, {}
 
     def read_stp(community, vlan=None):
-        table = col(STP, community)
+        table, own = col(STP, community), {d["bridge"]} | {f["mac"] for f in d["ifs"].values()}
         if any(v in (2, 6) for v in table.values()):
             who, port = (col(STP[:-1] + (c,), community) for c in (8, 9))
             for k, v in table.items():
                 i, peer = port_if.get(k[-1], k[-1]), bridge_peer(who.get(k), port.get(k))
                 if v in (2, 6) and peer:
                     d["desig"].setdefault(i, peer)
+                if v == 2 and echo_port(peer, own, k[-1]):
+                    table[k] = 3                      # in transizione: se dura, lo segnala il monitoraggio
         for k, v in table.items():
             i = port_if.get(k[-1], k[-1])
             if v in (1, 2, 3, 4, 5, 6) and i in d["ifs"]:
@@ -740,6 +742,12 @@ def bridge_peer(ident, port):
     m = mac_of(ident[2:]) if isinstance(ident, bytes) and len(ident) == 8 else None
     n = int.from_bytes(port, "big") & 0x0FFF if isinstance(port, bytes) and len(port) == 2 else None
     return (m, n) if good_mac(m) else None
+
+
+def echo_port(peer, macs, port):
+    """La porta bloccata indica se stessa come altro capo. Succede per qualche decina di secondi a ogni collegamento,
+    finche' Spanning Tree non la apre; se dura, dietro quella porta c'e' probabilmente un anello."""
+    return bool(peer) and peer[1] == port and peer[0] in macs
 
 
 # ============================================================ calcolo della topologia
@@ -1485,6 +1493,7 @@ class App:
     def clear_live(self):
         self.status, self.fails, self.traffic, self.counters = {}, {}, {}, {}
         self.history = {}
+        self.echo = {}                                # porte bloccate che indicano se stesse: (prima volta, letture)
         self.nostp = set()                            # switch che non pubblicano Spanning Tree
 
     @property
@@ -2058,6 +2067,14 @@ class App:
         with self.lock:
             if epoch != self.epoch or i not in self.nodes:
                 return
+            for k in stp:
+                if stp[k] == 2 and echo_port(desig.get(k), self.nodes[i]["macs"], k):
+                    first, times = self.echo.get((i, k), (t, 0))
+                    self.echo[i, k] = first, times + 1
+                    if t - first < 60 or times < 2:
+                        stp[k] = 3
+                else:
+                    self.echo.pop((i, k), None)
             if stp and not mapped:
                 for p in self.nodes[i]["ports"]:
                     p["bp"] = bmap.get(p["i"], None if bmap else p["i"])
