@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.16"
+VERSION = "3.17"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -1080,7 +1080,10 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
                 vl_all[a, v] += 1
                 vl_mov[a, v] += m in moving
     busy = {k for k, n in vl_mov.items() if n >= 5 and n >= 0.2 * vl_all[k]}
-    drift = {m for m, cand in where.items() if any((a, v) in busy for a, _, v in cand)}
+    # e se lo e' in buona parte della rete, vale anche sugli switch dove se ne vedono meno
+    n_busy, n_all = (collections.Counter(v for _, v in x) for x in (busy, vl_all))
+    restless = {v for v, n in n_busy.items() if n >= 3 and n >= 0.3 * n_all[v]}
+    drift = {m for m, cand in where.items() if any((a, v) in busy or v in restless for a, _, v in cand)}
     between = collections.defaultdict(list)
     for nid, (a, p, v) in late:
         if p != up[a] and (nodes[nid]["type"] == "switch" or not any(
@@ -2668,7 +2671,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.16">MappaLAN</h1>
+ <h1 title="Versione 3.17">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>

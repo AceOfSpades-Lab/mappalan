@@ -42,7 +42,7 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 - SNMP scritto a mano, v1 e v2c; della v3 si rileva solo la presenza.
 - Sugli HP la tabella MAC riporta il FID, non la VLAN: si converte con dot1qVlanFdbId.
-- "Switch non gestito" fra due switch: attenzione ai falsi dovuti a dispositivi che si spostano. Ci sono filtri e una seconda lettura dopo 20 secondi (`_confirm`).
+- "Switch non gestito" fra due switch: attenzione ai falsi dovuti a dispositivi che si spostano. Ci sono filtri (anche per VLAN, su tutta la rete: `restless`) e una seconda lettura dopo 20 secondi (`_confirm`). Prova: `vlan_mobile`.
 - Due switch possono avere un cavo per ogni rete (bridge separati sui MikroTik, VLAN su porte diverse) e vedersi su piu' porte: l'albero segue la rete di gestione, gli altri sono "secondi cavi" (`second`). Prova: `reti_separate`.
 - L'HP 1820 scambia porte tagged e untagged: lo si riconosce dal PVID (`fix_vlans`). Prova: `vlan_scambiate`.
 - Una porta bloccata che indica se stessa come altro capo e' quasi sempre appena collegata: si segnala solo dopo un minuto (`echo_port`). Prova: `porta_in_attesa`.
@@ -52,6 +52,6 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Stato (28 dicembre 2026)
 
-- Pubblicata la 3.16 (altro capo delle porte bloccate). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
-- Da confermare su apparati veri: lettura delle VLAN (HP, MikroTik, Cisco).
+- Pubblicata la 3.17 (meno falsi "switch non gestito" con apparati mobili). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.
