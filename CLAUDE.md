@@ -23,7 +23,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 5. Porte bloccate da STP: fumetto arancione sopra lo switch, con porta e altro capo. Linee gialle tutte dello stesso spessore, dal bordo sotto dello switch, che non passano mai sotto uno switch né rientrano in quello di partenza. **Tutte le linee, di ogni colore, sono squadrate**: solo tratti orizzontali e verticali, angoli vivi.
 6. Le porte sono disegnate nell'ordine del frontale vero, non in quello SNMP.
 7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch solo i suoi.
-8. Clic su una porta: popup con VLAN untagged e tagged.
+8. Clic su una porta: popup con VLAN untagged e tagged. **Clic su uno switch**: si ingrandisce al centro con i nomi dentro le porte; un altro clic e tutto torna come prima.
 9. Ogni cliente ha un archivio separato; prima della scelta non si interroga nulla in rete.
 10. Non chiedere mai password o token. Incollare tabelle ARP o leggere SNMP dal firewall: accantonato per prudenza, non proporlo come attivo.
 11. **Programma autonomo, senza dati finti**: niente rete demo, pulsanti demo o nomi inventati in `sorgenti/`. Stanno solo in `prove/`.
@@ -50,6 +50,6 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Stato (28 dicembre 2026)
 
-- Pubblicata la 3.12 (linee squadrate, falsi anelli STP). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.13 (switch ingrandito al clic). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (HP, MikroTik, Cisco).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

@@ -9,7 +9,7 @@ try:
   pg.goto(U);pg.wait_for_function("S.found&&S.found.length&&!S.scan.running",timeout=30000);pg.wait_for_timeout(500);pg.is_visible("#dPick") or pg.click("#bPick");pg.wait_for_timeout(500);pg.screenshot(path=O+"scelta-switch.png")
   pg.click("#pAll") if False else None
   pg.click("#pGo");pg.wait_for_function("S.nodes.length>0&&!S.scan.running",timeout=30000);pg.wait_for_timeout(12000);pg.evaluate("fit()");pg.wait_for_timeout(400)
-  pg.locator("#view [data-id]",has_text="sw-uffici-p2").first.click(position=dict(x=40,y=12));pg.wait_for_timeout(500);pg.screenshot(path=O+"mappa.png")
+  pg.locator("#view [data-id]",has_text="sw-uffici-p2").first.click(position=dict(x=40,y=12));pg.wait_for_timeout(600);pg.screenshot(path=O+"switch-grande.png");pg.evaluate("(()=>{const i=big.id;hideBig();pick(i)})()");pg.wait_for_timeout(300);pg.screenshot(path=O+"mappa.png")
   if pg.get_attribute("#tHost","aria-pressed")=="true":pg.click("#tHost")
   pg.wait_for_timeout(400);pg.evaluate("fit()");pg.wait_for_timeout(400);pg.locator("#view text[data-port]",has_text="A1").first.click();pg.wait_for_timeout(300);pg.screenshot(path=O+"vlan-porta.png")
   pg.keyboard.press("Escape");pg.click("#bTab");pg.wait_for_timeout(600);pg.screenshot(path=O+"tabella-mac.png");pg.click("#tNo")

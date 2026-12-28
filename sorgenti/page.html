@@ -7,9 +7,9 @@
 <link rel="icon" href="data:,">
 <style>
 :root{--bg:#eef1f3;--surface:#fbfcfc;--ink:#18222b;--soft:#5a6873;--line:#cbd3d9;--wire:#8d9ba6;--accent:#175fa8;
---up:#1c8f58;--down:#cf3329;--mute:#93a0aa;--warn:#c27608;--case:#26323c;--case-ink:#f1f5f7;--led-off:#5b6b78;--slot:#33424f;--block:#f2a52c;--stp:#9a5f00;--hit:#ffd84d;color-scheme:light}
+--up:#1c8f58;--down:#cf3329;--mute:#93a0aa;--warn:#c27608;--case:#26323c;--case-ink:#f1f5f7;--led-off:#5b6b78;--slot:#33424f;--block:#f2a52c;--stp:#9a5f00;--hit:#ffd84d;--on-port:#fff;color-scheme:light}
 :root[data-theme=dark]{--bg:#12181d;--surface:#1a2229;--ink:#e6ecf0;--soft:#97a6b1;--line:#303c46;--wire:#5d6d79;--accent:#74b3f0;
---up:#3fbf80;--down:#f0675d;--mute:#71808b;--warn:#e5a13b;--case:#2b3842;--case-ink:#eef3f6;--led-off:#5a6a76;--slot:#36454f;--block:#f2a52c;--stp:#f2b54c;--hit:#8a6d00;color-scheme:dark}
+--up:#3fbf80;--down:#f0675d;--mute:#71808b;--warn:#e5a13b;--case:#2b3842;--case-ink:#eef3f6;--led-off:#5a6a76;--slot:#36454f;--block:#f2a52c;--stp:#f2b54c;--hit:#8a6d00;--on-port:#0c1a13;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{display:grid;grid-template:auto auto 1fr/1fr 380px;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
@@ -39,6 +39,8 @@ progress{flex:1;max-width:320px;height:8px;accent-color:var(--accent)}
 #stage{grid-row:3;grid-column:1;position:relative;overflow:hidden;min-width:0;min-height:0}
 #map{width:100%;height:100%;display:block;cursor:grab;touch-action:none;user-select:none}
 #map.pan{cursor:grabbing}
+#big{position:absolute;inset:0;z-index:3;display:grid;place-items:center;overflow:auto;padding:16px 16px 60px;cursor:zoom-out}#big::before{content:"";position:absolute;inset:0;background:var(--bg);opacity:.8}
+#big svg{position:relative;display:block;filter:drop-shadow(0 10px 28px #0006)}#big [data-port]{cursor:pointer}#big [data-port]:hover rect{stroke:var(--case-ink);stroke-width:2}
 #tools{position:absolute;left:12px;bottom:12px;display:flex;flex-wrap:wrap;gap:6px}
 #empty{position:absolute;inset:0;display:grid;place-content:center;padding:24px}
 #empty div{max-width:460px}
@@ -94,7 +96,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.12">MappaLAN</h1>
+ <h1 title="Versione 3.13">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -114,6 +116,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
   <button class="main" id="eSet">Configura la rete</button><button id="ePick" hidden>Scegli gli switch</button></div></div>
  <div id="tools"><button id="fit">Adatta</button><button id="zin" aria-label="Ingrandisci">+</button><button id="zout" aria-label="Riduci">−</button>
   <button id="tHost" title="Mostra o nasconde i dispositivi di tutti gli switch" aria-pressed="true">Host</button><button id="tTraf" aria-pressed="false">Traffico</button><button id="tidy" hidden>Riordina</button></div>
+ <div id="big" role="dialog" aria-label="Switch ingrandito" hidden></div>
  <div id="pop" role="dialog" aria-label="VLAN della porta" hidden></div>
  <div id="legend" hidden><span><i style="background:var(--up)"></i>collegata</span><span><i style="background:var(--led-off)"></i>libera</span><span><i style="background:var(--block)"></i>bloccata da STP</span><span><i style="background:var(--block);width:20px;height:3px;vertical-align:middle"></i>cavo bloccato da STP</span></div>
 </main>
@@ -423,7 +426,7 @@ function zoom(f,cx,cy){const r=$("#map").getBoundingClientRect();cx??=r.width/2;
 function reveal(id){let p=parent.get(id),ch=false;let k=id;while(p){if(layout.host(k)&&!layout.open(p.id)){turn(p.id);ch=true}k=p.id;p=parent.get(k)}if(ch||!pos.has(id))layout();draw();const q=pos.get(id);if(!q)return;const r=$("#map").getBoundingClientRect();view.k=Math.max(view.k,.8);view.x=r.width/2-(q.x+q.w/2)*view.k;view.y=r.height/2-q.cy*view.k;move()}
 function setHosts(v){showHosts=v;flip.clear();store.set("hosts",v?"1":"0")}
 function turn(id){flip.delete(id)||flip.add(id)}
-function pick(id,go){sel=id;tab("det");if(go)reveal(id);else draw();details()}
+function pick(id,go){if(big&&big.id!==id)hideBig();sel=id;tab("det");if(go)reveal(id);else draw();details()}
 
 /* ---------- puntatore: sposta la vista, trascina un ramo, pizzica per zoomare ---------- */
 const map=$("#map"),ptr=new Map();let grab=null;
@@ -436,10 +439,10 @@ map.addEventListener("pointermove",e=>{if(!ptr.has(e.pointerId))return;const old
 function drop(e){ptr.delete(e.pointerId);map.classList.remove("pan");const g=grab;grab=null;dragging=false;if(!g||e.type==="pointercancel")return;
  if(g.moved){if(g.id&&g.id!=="?"){const o=S.offsets[g.id]||[0,0];S.offsets[g.id]=[o[0]+g.dx,o[1]+g.dy];run(api("offsets",{id:g.id,dx:o[0]+g.dx,dy:o[1]+g.dy}))}return}
  if(g.port)return openPop(g.port,e.clientX,e.clientY);closePop();
- if(g.fold)fold(g.fold);else if(g.id)pick(g.id);else{sel=null;draw();details()}}
+ if(g.fold)fold(g.fold);else if(g.id)press(g.id);else{sel=null;draw();details()}}
 map.addEventListener("pointerup",drop);map.addEventListener("pointercancel",drop);
 map.addEventListener("wheel",e=>{e.preventDefault();closePop();const r=map.getBoundingClientRect();zoom(Math.exp(-e.deltaY*(e.deltaMode?.03:.0015)),e.clientX-r.left,e.clientY-r.top)},{passive:false});
-map.addEventListener("keydown",e=>{const id=e.target.closest("[data-id]")?.dataset.id;if(id&&(e.key==="Enter"||e.key===" ")){e.preventDefault();pick(id)}});
+map.addEventListener("keydown",e=>{const id=e.target.closest("[data-id]")?.dataset.id;if(id&&(e.key==="Enter"||e.key===" ")){e.preventDefault();press(id)}});
 function fold(id){const a=pos.get(id),x=a.x,y=a.cy;turn(id);layout();const b=pos.get(id);view.x+=(x-b.x)*view.k;view.y+=(y-b.cy)*view.k;draw()} /* lo switch cliccato resta fermo sullo schermo */
 
 /* ---------- VLAN di una porta ---------- */
@@ -460,7 +463,38 @@ function openPop(key,x,y){const cut2=key.lastIndexOf("|"),n=N.get(key.slice(0,cu
   el("div",{className:"pst"},dot(blockedPort(n.id,p.i)?"block":o===1?"up":""),(p.admin===2?"Disabilitata":blockedPort(n.id,p.i)?"Bloccata da Spanning Tree":o===1?"Collegata":"Libera")+(o===1&&sp?" · "+sp:"")),
   nb.length?el("div",{className:"sub",textContent:"Verso "+nb.slice(0,2).map(z=>title(N.get(z.o))+(z.his!=null?" ("+pname(N.get(z.o),z.his)+")":"")).join(", ")+(nb.length>2?" e altri "+(nb.length-2):"")}):p.peer&&blockedPort(n.id,p.i)?el("div",{className:"sub",textContent:"Verso "+farOf(n,p)}):"",vlanBox(n,p));
  pop.hidden=false;const s=$("#stage").getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;pop.style.left=Math.max(8,Math.min(x-s.left+10,s.width-w-8))+"px";pop.style.top=Math.max(8,y-s.top+14+h>s.height-8?y-s.top-h-12:y-s.top+14)+"px"}
-document.addEventListener("keydown",e=>{if(e.key==="Escape")closePop()});
+document.addEventListener("keydown",e=>{if(e.key!=="Escape"||document.querySelector("dialog[open]"))return;if($("#pop").hidden)closeBig();else closePop()});
+
+/* ---------- switch ingrandito al centro, con i nomi dentro le porte ---------- */
+let big=null;                              /* {id, prev: cosa era selezionato prima} */
+function press(id){const n=N.get(id);if(!n||!isBox(n))return pick(id);const prev=sel;pick(id);openBig(id,prev)}
+function hideBig(){big=null;closePop();$("#big").hidden=true;$("#big").replaceChildren()}
+/* il nome su piu' righe: "Gi1/0/" e "24"; "sfp-", "sfp", "plus" e "1" */
+function portLines(name){const s=short(name).trim(),m=/^(.*?)(\d+)$/.exec(s);if(!m||!m[1])return[s];return[...m[1].split(/(?<=[-\s])|(?=plus)/i).map(t=>t.trim()).filter(Boolean),m[2]]}
+function bigSvg(n,W,H){const x=parts(n),top=62,foot=30,gap=10,side=x.kind?Math.max(...x.groups.map(g=>tw(g.g||"…",1)))*1.3+22:0,G=x.groups.map(g=>({g:g.g,ports:g.ports,u:Math.max(g.w-7,0)/9+1,r:g.two?2:1})),u=Math.max(1,...G.map(g=>g.u));let c=0,ch=0,cols=1;
+ /* la misura delle porte piu' grande che entra nella finestra, con i pannelli su una o due colonne */
+ for(const k of G.length>1?[1,2]:[1]){let rows=0;for(let i=0;i<G.length;i+=k)rows+=Math.max(...G.slice(i,i+k).map(g=>g.r));const lines=Math.ceil(G.length/k),z=Math.min(64,((W-24-(k-1)*gap)/k-side-16)/u,(H-top-foot-lines*(gap+12))/rows);if(z>c){c=z;cols=k;ch=Math.min(z*1.4,(H-top-foot-lines*(gap+12))/rows)}}
+ c=Math.max(24,c);ch=Math.max(c,ch);if(!G.some(g=>g.ports.some(q=>portLines(q.p.name).length>2)))ch=c;const pw=side+u*c+16,w=Math.max(24+cols*pw+(cols-1)*gap,tw(title(n),1)*1.5+60,400);let y=top;
+ const s=sv("svg",{"data-big":n.id});
+ for(let i=0;i<G.length;i+=cols){const row=G.slice(i,i+cols),h=Math.max(...row.map(g=>g.r))*ch+12;row.forEach((g,j)=>{const ox=12+j*(pw+gap);
+   if(x.kind)s.append(sv("rect",{x:ox,y,width:pw,height:h,rx:4,fill:"var(--slot)"}),sv("text",{x:ox+side/2+2,y:y+h/2+6,"font-size":17,"font-weight":600,"text-anchor":"middle",fill:"var(--case-ink)"},g.g||"…"));
+   for(const q of g.ports){const p=q.p,o=operOf(n.id,p),off=p.admin===2,blk=!off&&blockedPort(n.id,p.i),a=c-4,ah=ch-4,e=sv("g",{"data-port":n.id+"|"+p.i,transform:`translate(${ox+side+8+q.x/9*c+2} ${y+6+q.y/10*ch+2})`});
+    e.append(sv("rect",{width:a,height:ah,rx:3,fill:off?"none":blk?"var(--block)":o===1?"var(--up)":"var(--led-off)",stroke:off?"var(--led-off)":"none","pointer-events":"all"}));
+    const L=portLines(p.name),last=L.length-1,sizes=L.map((t,k)=>Math.min(k===last?a*.42:a*(last>1?.36:.27),(a-4)/Math.max(tw(t,1),1)*13)),fit=Math.min(1,(ah-2)/sizes.reduce((v,z)=>v+z*1.08,0));sizes.forEach((z,k)=>sizes[k]=z*fit);let ty=(ah-sizes.reduce((v,z)=>v+z*1.08,0))/2;
+    L.forEach((t,k)=>{ty+=sizes[k]*1.08;e.append(sv("text",{x:a/2,y:ty-sizes[k]*.2,"font-size":sizes[k],"font-weight":600,"text-anchor":"middle",fill:off?"var(--case-ink)":blk?"#231a08":o===1?"var(--on-port)":"#fff"},t))});
+    e.append(sv("title",{},p.name+(p.alias?" ("+p.alias+")":"")+": "+(off?"disabilitata":blk?"bloccata da Spanning Tree":o===1?"collegata":"libera")));s.append(e)}});y+=h+gap}
+ const h=y+foot-gap+4;s.prepend(sv("rect",{x:1,y:1,width:w-2,height:h-2,rx:8,fill:"var(--case)",stroke:"var(--accent)","stroke-width":2}),sv("text",{x:16,y:28,"font-size":19,"font-weight":600,fill:"var(--case-ink)"},title(n)),sv("text",{x:16,y:49,"font-size":14,fill:"var(--case-ink)",opacity:.8},plate(n).sub),sv("circle",{cx:w-20,cy:22,r:6,fill:col(n.id)}));
+ s.append(sv("text",{x:16,y:h-11,"font-size":12,fill:"var(--case-ink)",opacity:.75},"Clic su una porta: VLAN. Clic sullo switch: torna alla mappa."));
+ for(const[k,v]of Object.entries({width:w,height:h,viewBox:`0 0 ${w} ${h}`}))s.setAttribute(k,v);return s}
+function drawBig(){if(!big||big.closing)return;const n=N.get(big.id),b=$("#big");if(!n||!isBox(n))return hideBig();if(b.firstChild?.getAnimations().some(a=>a.playState==="running"))return;
+ const top=b.scrollTop;b.replaceChildren(bigSvg(n,b.clientWidth-32,b.clientHeight-76));b.scrollTop=top}
+/* cresce dal suo posto sulla mappa e ci ritorna */
+function flight(id,back){const s=$("#big svg"),m=$$("#view [data-id]").find(e=>e.dataset.id===id)?.querySelector("rect");if(!s||!m||matchMedia("(prefers-reduced-motion:reduce)").matches)return null;
+ const a=m.getBoundingClientRect(),b=s.getBoundingClientRect(),f=[{transform:`translate(${a.x+a.width/2-b.x-b.width/2}px,${a.y+a.height/2-b.y-b.height/2}px) scale(${a.width/b.width},${a.height/b.height})`,opacity:.3},{transform:"none",opacity:1}];
+ return s.animate(back?f.reverse():f,{duration:260,easing:"ease-in-out",fill:back?"forwards":"none"})}
+function openBig(id,prev){big={id,prev};$("#big").hidden=false;drawBig();flight(id,false)}
+function closeBig(){if(!big||big.closing)return;const b=big;b.closing=true;closePop();const end=()=>{if(big!==b)return;hideBig();sel=N.has(b.prev)?b.prev:null;draw();details()},f=flight(b.id,true);if(f)f.onfinish=end;else end()}
+$("#big").addEventListener("click",e=>{const p=e.target.closest("[data-port]");if(p)openPop(p.dataset.port,e.clientX,e.clientY);else closeBig()});
 
 /* ---------- pannello ---------- */
 function tab(t){$$("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===t));["det","list","ev"].forEach(x=>$("#"+x).hidden=x!==t);({list:devices,ev:events}[t]||(()=>{}))()}
@@ -620,11 +654,12 @@ async function load(){clearTimeout(timer);try{const r=await fetch("/api/state?re
   if(!dragging){if(fresh){if(!fitted&&S.nodes.length>250){showHosts=false;flip.clear();flip.add(S.root)}layout();search()}
    draw();if(!fitted&&S.nodes.length){fitted=true;fit()}}
   if(sel&&!N.has(sel))sel=null;
+  drawBig();
   $("#empty").hidden=S.nodes.length>0||S.scan.running;$("#ePick").hidden=!S.found?.length;$("#legend").hidden=!S.nodes.some(isBox);$("#tools").hidden=!S.nodes.length;
   bar();counts();if(!$("#det").hidden)details();if(!$("#list").hidden)devices();if(!$("#ev").hidden)events();
  }catch(e){if(e!==0&&e!==403&&!(e instanceof TypeError))console.error(e);tick.off=true;note=e===403?"MappaLAN è stato riavviato: usa il nuovo collegamento mostrato nella sua finestra.":"Programma non raggiungibile: controlla che MappaLAN sia ancora in esecuzione.";bar()}
  timer=setTimeout(tick,S.scan.running?700:3000)}
-addEventListener("resize",()=>{if(bounds)move()});tick();
+addEventListener("resize",()=>{if(bounds)move();drawBig()});tick();
 </script>
 </body>
 </html>
