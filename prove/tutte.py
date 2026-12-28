@@ -9,7 +9,7 @@ PROVE = {   # nome: (argomenti, testi che devono comparire)
     "udp_difficile": ([P, "0.15"], []), "ricerca_snmp": ([], ["nessun SNMP -> None", "mescolati: 0 su 25"]),
     "sicurezza": ([], []), "rete_grande_calcolo": ([], ["attesi 119"]),
     "interfaccia": ([], ["switch sulla mappa"]), "clienti": ([], ["Esc non la chiude: True"]), "vlan": ([], ["chiuso con Esc: True"]),
-    "pulsante_host": ([], ["fermo: True"]), "porta_in_attesa": ([], ["tutto giusto"]), "piu_reti": ([], ["tutto giusto"]), "vlan_scambiate": ([], ["tutto giusto"]), "switch_grande": ([], ["tutto giusto"]), "linee_squadrate": ([], ["storte: 0 | sotto gli switch: 0"]), "rete_grande_ui": ([], ["Host: 280"]), "ordine_porte": ([], ["CRS354"]),
+    "pulsante_host": ([], ["fermo: True"]), "porta_in_attesa": ([], ["tutto giusto"]), "stp_altro_capo": ([], ["tutto giusto"]), "piu_reti": ([], ["tutto giusto"]), "vlan_scambiate": ([], ["tutto giusto"]), "switch_grande": ([], ["tutto giusto"]), "linee_squadrate": ([], ["storte: 0 | sotto gli switch: 0"]), "rete_grande_ui": ([], ["Host: 280"]), "ordine_porte": ([], ["CRS354"]),
 }
 # su Windows: file letti in UTF-8 e uscita scritta subito, altrimenti os._exit() la perde
 AMBIENTE = dict(os.environ, PYTHONUTF8="1", PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")

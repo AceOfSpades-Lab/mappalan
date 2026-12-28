@@ -46,11 +46,12 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 - Due switch possono avere un cavo per ogni rete (bridge separati sui MikroTik, VLAN su porte diverse) e vedersi su piu' porte: l'albero segue la rete di gestione, gli altri sono "secondi cavi" (`second`). Prova: `reti_separate`.
 - L'HP 1820 scambia porte tagged e untagged: lo si riconosce dal PVID (`fix_vlans`). Prova: `vlan_scambiate`.
 - Una porta bloccata che indica se stessa come altro capo e' quasi sempre appena collegata: si segnala solo dopo un minuto (`echo_port`). Prova: `porta_in_attesa`.
+- Porta bloccata, altro capo: i MikroTik possono numerare le porte in Spanning Tree diversamente da SNMP (`own_ids`), e uno switch con Spanning Tree spento fa sembrare di avere davanti quello dopo (`beyond`). Prova: `stp_altro_capo`.
 - Gli apparati possono mandare valori anomali: usare `nums()` per i numeri e `quad()` per gli IP.
 - Sicurezza della pagina: chiave nel collegamento che diventa cookie, controllo di Host e dell'intestazione `X-MappaLAN`, nessun `innerHTML`.
 
 ## Stato (28 dicembre 2026)
 
-- Pubblicata la 3.15 (più reti e più community con il +). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.16 (altro capo delle porte bloccate). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (HP, MikroTik, Cisco).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

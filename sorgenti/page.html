@@ -97,7 +97,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.15">MappaLAN</h1>
+ <h1 title="Versione 3.16">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -252,6 +252,7 @@ const guessText=n=>{const g=(n.type==="hub"&&n.guess||[]).filter(x=>x.ip),top=g.
 const echo=(n,p)=>!!p?.peer&&p.peer.id===n.id&&p.peer.port===p.i;
 function farOf(n,p){const e=p.peer,far=(o,i)=>cut(title(o),32)+(pname(o,i)?" ("+pname(o,i)+")":"");
  if(echo(n,p))return"possibile anello oltre questa porta";
+ if(e?.through&&N.has(e.id)){const o=N.get(e.id);return cut(title(o),32)+(o.type==="hub"?"":" (porta non nota, Spanning Tree spento)")}
  if(e&&e.id===n.id)return"questo stesso switch"+(pname(n,e.port)?" ("+pname(n,e.port)+")":"")+": anello";
  const nb=neighbours(n.id).filter(x=>x.mine!=null&&(x.mine===p.i||x.mine===p.lag)&&N.has(x.o));
  if(e&&e.id&&N.has(e.id)){const k=nb.find(x=>x.o===e.id);return far(N.get(e.id),e.port??k?.his)}

@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.15"
+VERSION = "3.16"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -545,17 +545,21 @@ def collect(net, ip, comm):
         i = d["logical"].get(i) or i                  # MAC visto su una VLAN: conta la porta fisica sotto
         return lag.get(i, i)
 
-    d["stp"], d["stp_vlans"], d["desig"] = {}, {}, {}
+    d["stp"], d["stp_vlans"], d["desig"], d["stpid"] = {}, {}, {}, {}
 
     def read_stp(community, vlan=None):
         table, own = col(STP, community), {d["bridge"]} | {f["mac"] for f in d["ifs"].values()}
-        if any(v in (2, 6) for v in table.values()):
+        if table:
             who, port = (col(STP[:-1] + (c,), community) for c in (8, 9))
+            ids = own_ids({k: bridge_peer(who.get(k), port.get(k)) for k, v in table.items() if v == 5}, own)
+            for k, n in ids.items():
+                d["stpid"].setdefault(port_if.get(k[-1], k[-1]), n)
+            pairs = [(k[-1], n) for k, n in ids.items()]
             for k, v in table.items():
                 i, peer = port_if.get(k[-1], k[-1]), bridge_peer(who.get(k), port.get(k))
                 if v in (2, 6) and peer:
                     d["desig"].setdefault(i, peer)
-                if v == 2 and echo_port(peer, own, k[-1]):
+                if v == 2 and echo_port(peer, own, k[-1], pairs):
                     table[k] = 3                      # in transizione: se dura, lo segnala il monitoraggio
         for k, v in table.items():
             i = port_if.get(k[-1], k[-1])
@@ -760,10 +764,21 @@ def bridge_peer(ident, port):
     return (m, n) if good_mac(m) else None
 
 
-def echo_port(peer, macs, port):
+def own_ids(peers, macs):
+    """{porta: numero} con cui lo switch chiama le proprie porte in Spanning Tree. Sui MikroTik puo' essere diverso dal
+    numero SNMP. Lo dicono le porte attive di cui lo switch stesso e' il riferimento; numeri ripetuti non valgono."""
+    ids = {k: e[1] for k, e in peers.items() if e and e[0] in macs and e[1]}
+    return ids if len(set(ids.values())) == len(ids) else {}
+
+
+def echo_port(peer, macs, port, pairs=()):
     """La porta bloccata indica se stessa come altro capo. Succede per qualche decina di secondi a ogni collegamento,
     finche' Spanning Tree non la apre; se dura, dietro quella porta c'e' probabilmente un anello."""
-    return bool(peer) and peer[1] == port and peer[0] in macs
+    if not peer or peer[0] not in macs:
+        return False
+    if any(a != b for a, b in pairs):                 # numerazioni diverse: e' lei se quel numero non e' di un'altra
+        return all(b != peer[1] for _, b in pairs)
+    return peer[1] == port
 
 
 # ============================================================ calcolo della topologia
@@ -832,7 +847,7 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
     """
     devs = merge_devices(devs)
     for d in devs:
-        for k in ("logical", "stp", "stp_vlans", "bports", "desig", "tag", "untag", "vnames"):
+        for k in ("logical", "stp", "stp_vlans", "bports", "desig", "stpid", "tag", "untag", "vnames"):
             d.setdefault(k, {})
     nodes, links, by_mac = {}, [], {}
     ip_mac = dict(arp)
@@ -856,7 +871,7 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
         ports = [dict(i=i, name=f["name"] or f["descr"] or str(i), descr=f["descr"], alias=f["alias"],
                       type=f["type"], speed=f["speed"], oper=f["oper"], admin=f["admin"],
                       pvid=d["pvid"].get(i), lag=d["lag"].get(i), logical=i in d["logical"],
-                      stp=d["stp"].get(i), bp=d["bports"].get(i), stpv=d["stp_vlans"].get(i),
+                      stp=d["stp"].get(i), bp=d["bports"].get(i), sp=d["stpid"].get(i), stpv=d["stp_vlans"].get(i),
                       untag=ranges(d["untag"].get(i, ())), tag=ranges(d["tag"].get(i, ())),
                       heard=ranges(heard.get(i, ()))) for i, f in sorted(d["ifs"].items())]
         nodes[d["id"]] = dict(id=d["id"], type=kind, name=d["name"] or names.get(d["ip"], ""), ip=d["ip"],
@@ -1156,7 +1171,7 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
     for nid, v in vlan_of.items():
         nodes[nid]["vlan"] = v
     for a, d in sw.items():
-        set_peers(nodes, nodes[a], d["desig"])
+        set_peers(nodes, nodes[a], d["desig"], links)
     for n in nodes.values():
         if scanner_ip and scanner_ip in n["ips"]:
             n["me"] = True
@@ -1386,15 +1401,46 @@ def find_hidden(nodes, links, inspect, each):
             nodes[h]["hint"] = "%d dispositivi su %d sono macchine virtuali: può essere un server di virtualizzazione." % (virt, len(v))
 
 
-def set_peers(nodes, node, desig):
+def stp_pairs(node):
+    return [(p["bp"], p["sp"]) for p in node["ports"] if p.get("sp") and p.get("bp")]
+
+
+def stp_port(node, num):
+    """La porta che lo switch chiama num in Spanning Tree; None se non si puo' dire."""
+    hit = next((p["i"] for p in node["ports"] if p.get("sp") == num), None)
+    if hit is None and not any(a != b for a, b in stp_pairs(node)):
+        hit = next((p["i"] for p in node["ports"] if p.get("bp") == num and not p.get("sp")), None)
+    return hit
+
+
+def beyond(nodes, links, o, port, node):
+    """Uno switch con Spanning Tree spento lascia passare i messaggi degli altri: sembra di avere davanti quello dopo.
+    Se la porta indicata ha gia' un cavo verso un altro switch, davanti c'e' quest'ultimo."""
+    lag = next((p.get("lag") for p in o["ports"] if p["i"] == port), None)
+    for l in links:
+        for a, p, b in ((l["a"], l["ap"], l["b"]), (l["b"], l["bp"], l["a"])):
+            if a == o["id"] and p is not None and p in (port, lag) and not l["approx"] and b != node["id"]:
+                n = nodes.get(b)
+                if n and (n["type"] == "hub" or n["type"] == "switch" and not any(
+                        q.get("stp") in (2, 6) and q["oper"] == 1 for q in n["ports"])):
+                    return b
+    return None
+
+
+def set_peers(nodes, node, desig, links=()):
     """Annota sulle porte bloccate lo switch che sta dall'altra parte. Restituisce True se qualcosa cambia."""
     changed = False
     for p in node["ports"]:
         peer, e = None, desig.get(p["i"])
         if e:
             o = next((n for n in nodes.values() if e[0] in n["macs"]), None)
-            port = next((q["i"] for q in o["ports"] if q.get("bp") == e[1]), None) if o else None
+            port = stp_port(o, e[1]) if o else None
+            if o is node and echo_port(e, node["macs"], p.get("bp"), stp_pairs(node)):
+                port = p["i"]
             peer = dict(mac=e[0], id=o["id"] if o else None, port=port, bp=e[1], vendor=vendor(e[0]))
+            y = beyond(nodes, links, o, port, node) if o and o is not node and port is not None else None
+            if y:
+                peer.update(id=y, port=None, through=o["id"])
         if p.get("peer") != peer:
             p["peer"], changed = peer, True
     return changed
@@ -1472,7 +1518,7 @@ class Cancelled(Exception):
 def revive(d):
     """Ricostruisce una lettura SNMP salvata in JSON (dove le chiavi numeriche diventano testo)."""
     d = json.loads(json.dumps(dict(d, logical=d.get("logical", {})), default=lambda v: v.decode("latin-1") if isinstance(v, bytes) else str(v)))
-    for k in ("ifs", "pvid", "lag", "logical", "stp", "stp_vlans", "bports", "desig", "tag", "untag", "vnames"):
+    for k in ("ifs", "pvid", "lag", "logical", "stp", "stp_vlans", "bports", "desig", "stpid", "tag", "untag", "vnames"):
         d[k] = {int(i): v for i, v in d.get(k, {}).items()}
     d["fdb"] = {m: tuple(v) for m, v in d["fdb"].items()}
     d["oid"] = tuple(d["oid"]) if isinstance(d["oid"], list) else ()
@@ -2084,7 +2130,7 @@ class App:
             if epoch != self.epoch or i not in self.nodes:
                 return
             for k in stp:
-                if stp[k] == 2 and echo_port(desig.get(k), self.nodes[i]["macs"], k):
+                if stp[k] == 2 and echo_port(desig.get(k), self.nodes[i]["macs"], k, stp_pairs(self.nodes[i])):
                     first, times = self.echo.get((i, k), (t, 0))
                     self.echo[i, k] = first, times + 1
                     if t - first < 60 or times < 2:
@@ -2095,7 +2141,7 @@ class App:
                 for p in self.nodes[i]["ports"]:
                     p["bp"] = bmap.get(p["i"], None if bmap else p["i"])
             if stp and set_peers(self.nodes, self.nodes[i], {
-                    p["i"]: desig[p["bp"]] for p in self.nodes[i]["ports"] if desig.get(p.get("bp"))}):
+                    p["i"]: desig[p["bp"]] for p in self.nodes[i]["ports"] if desig.get(p.get("bp"))}, self.links):
                 self.bump()
             for p in self.nodes[i]["ports"]:
                 x = p["i"]
@@ -2237,7 +2283,8 @@ class App:
         if not e:
             return ""
         o = next((n for n in self.nodes.values() if e[0] in n["macs"]), None)
-        port = next((q["name"] for q in o["ports"] if q.get("bp") == e[1]), "") if o else ""
+        i = stp_port(o, e[1]) if o else None
+        port = next((q["name"] for q in o["ports"] if q["i"] == i), "") if o else ""
         return " → %s%s" % (self.title(o["id"]) if o else "switch %s %s" % (e[0], vendor(e[0])), " (%s)" % port if port else "")
 
     def diagnose(self, ip):
@@ -2276,7 +2323,10 @@ class App:
                 "Righe nella tabella MAC: %d" % len(d["fdb"]),
                 "Spanning Tree: " + ("%d porte lette, bloccate: %s" % (len(d["stp"]), ", ".join(
                     (d["ifs"][i]["name"] or d["ifs"][i]["descr"]) + self._peer_text(d["desig"].get(i)) for i, v in d["stp"].items()
-                    if v in (2, 6) and d["ifs"][i]["oper"] == 1) or "nessuna") if d["stp"] else "stato non fornito")]
+                    if v in (2, 6) and d["ifs"][i]["oper"] == 1) or "nessuna") if d["stp"] else "stato non fornito"),
+                "Numeri delle porte in Spanning Tree: " + ("non forniti" if not d["stpid"] else ", ".join(
+                    "%s=%d%s" % (d["ifs"].get(i, {}).get("name") or i, n, "" if d["bports"].get(i) == n else " (SNMP %s)" % d["bports"].get(i))
+                    for i, n in sorted(d["stpid"].items())))]
         node = next((n for n in self.nodes.values() if ip in n["ips"]), None)
         if not d["switch"]:
             tip = "Risponde a SNMP ma non fornisce né tabella MAC né porte da switch, quindi viene trattato come host."
@@ -2618,7 +2668,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.15">MappaLAN</h1>
+ <h1 title="Versione 3.16">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -2773,6 +2823,7 @@ const guessText=n=>{const g=(n.type==="hub"&&n.guess||[]).filter(x=>x.ip),top=g.
 const echo=(n,p)=>!!p?.peer&&p.peer.id===n.id&&p.peer.port===p.i;
 function farOf(n,p){const e=p.peer,far=(o,i)=>cut(title(o),32)+(pname(o,i)?" ("+pname(o,i)+")":"");
  if(echo(n,p))return"possibile anello oltre questa porta";
+ if(e?.through&&N.has(e.id)){const o=N.get(e.id);return cut(title(o),32)+(o.type==="hub"?"":" (porta non nota, Spanning Tree spento)")}
  if(e&&e.id===n.id)return"questo stesso switch"+(pname(n,e.port)?" ("+pname(n,e.port)+")":"")+": anello";
  const nb=neighbours(n.id).filter(x=>x.mine!=null&&(x.mine===p.i||x.mine===p.lag)&&N.has(x.o));
  if(e&&e.id&&N.has(e.id)){const k=nb.find(x=>x.o===e.id);return far(N.get(e.id),e.port??k?.his)}
