@@ -1,4 +1,4 @@
-"""Clic su uno switch: si ingrandisce al centro con i nomi dentro le porte; al secondo clic torna tutto come prima."""
+"""Primo clic su uno switch: solo i dettagli. Secondo: si ingrandisce al centro con i nomi dentro le porte. Poi torna tutto come prima."""
 import _base
 import tempfile, threading, time
 import mappalan as m, rete_demo; rete_demo.prepara(m)
@@ -25,6 +25,9 @@ MISURE = """()=>{const s=document.querySelector('#big svg'),r=s.getBoundingClien
  return{fuori,min:+min.toFixed(1),porte:nomi.length,giusti:JSON.stringify([...nomi].sort())===JSON.stringify([...attesi].sort()),
   centro:Math.abs(r.left+r.right-q.left-q.right)<4,dentro:r.left>=q.left&&r.right<=q.right&&r.top>=q.top&&r.bottom<=q.bottom}}"""
 STATO = "()=>JSON.stringify([view,sel,document.querySelector('#view').innerHTML,document.querySelector('#det').innerText])"
+# si aspetta la fine dell'animazione, non un tempo fisso: con il PC carico puo' durare di piu'
+APERTO = "()=>!document.querySelector('#big').hidden&&document.querySelector('#big').getAnimations({subtree:true}).every(a=>a.playState==='finished')"
+CHIUSO = "()=>document.querySelector('#big').hidden"
 ok = True
 with sync_playwright() as p:
     b = p.chromium.launch(**_base.CHROME)
@@ -34,17 +37,19 @@ with sync_playwright() as p:
         pg.evaluate("clearTimeout(timer);load=async()=>{}")          # niente aggiornamenti: il confronto deve essere esatto
         clic = lambda i: pg.locator('#view [data-id="%s"] > rect' % i).first.click(position=dict(x=6, y=4))
         for i in ids:
-            prima = pg.evaluate(STATO); clic(i); pg.wait_for_timeout(400)
-            r = pg.evaluate(MISURE); name = a.nodes[i]["name"]
+            name = a.nodes[i]["name"]; clic(i); pg.wait_for_timeout(200)
+            solo = pg.locator("#big").is_hidden() and pg.evaluate("sel") == i and name in pg.inner_text("#det")
+            prima = pg.evaluate(STATO); clic(i); pg.wait_for_function(APERTO, timeout=5000)
+            r = pg.evaluate(MISURE)
             if w == 1500:
                 pg.screenshot(path=_base.TMP + "/grande_%s.png" % name)
-            pg.locator("#big svg > text").first.click(); pg.wait_for_timeout(400)
+            pg.locator("#big svg > text").first.click(); pg.wait_for_function(CHIUSO, timeout=5000)
             uguale = pg.evaluate(STATO) == prima and pg.locator("#big").is_hidden()
-            print(w, name, r, "| torna come prima:", uguale)
-            ok &= uguale and not r["fuori"] and r["giusti"] and r["centro"] and r["dentro"]
-        clic(ids[1]); pg.wait_for_timeout(400); pg.locator("#big [data-port]").nth(3).click(); vlan = pg.is_visible("#pop")
+            print(w, name, r, "| primo clic solo dettagli:", solo, "| torna come prima:", uguale)
+            ok &= solo and uguale and not r["fuori"] and r["giusti"] and r["centro"] and r["dentro"]
+        clic(ids[1]); clic(ids[1]); pg.wait_for_function(APERTO, timeout=5000); pg.locator("#big [data-port]").nth(3).click(); vlan = pg.is_visible("#pop")
         pg.keyboard.press("Escape"); solo = not pg.is_visible("#pop") and pg.is_visible("#big")
-        pg.keyboard.press("Escape"); pg.wait_for_timeout(400); chiuso = not pg.is_visible("#big")
+        pg.keyboard.press("Escape"); pg.wait_for_function(CHIUSO, timeout=5000); chiuso = not pg.is_visible("#big")
         print("VLAN dalla porta:", vlan, "| Esc chiude prima il riquadro:", solo, "| poi lo switch:", chiuso); ok &= vlan and solo and chiuso
         pg.close()
     b.close()

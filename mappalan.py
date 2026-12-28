@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.17"
+VERSION = "3.18"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2671,7 +2671,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.17">MappaLAN</h1>
+ <h1 title="Versione 3.18">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -3043,7 +3043,7 @@ document.addEventListener("keydown",e=>{if(e.key!=="Escape"||document.querySelec
 
 /* ---------- switch ingrandito al centro, con i nomi dentro le porte ---------- */
 let big=null;                              /* {id, prev: cosa era selezionato prima} */
-function press(id){const n=N.get(id);if(!n||!isBox(n))return pick(id);const prev=sel;pick(id);openBig(id,prev)}
+function press(id){const n=N.get(id);if(!n||!isBox(n))return pick(id);const again=sel===id;pick(id);if(again)openBig(id,id)} /* primo clic: dettagli; secondo: si ingrandisce */
 function hideBig(){big=null;closePop();$("#big").hidden=true;$("#big").replaceChildren()}
 /* il nome su piu' righe: "Gi1/0/" e "24"; "sfp-", "sfp", "plus" e "1" */
 function portLines(name){const s=short(name).trim(),m=/^(.*?)(\d+)$/.exec(s);if(!m||!m[1])return[s];return[...m[1].split(/(?<=[-\s])|(?=plus)/i).map(t=>t.trim()).filter(Boolean),m[2]]}

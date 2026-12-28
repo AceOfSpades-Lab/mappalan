@@ -38,13 +38,13 @@ Richiede Python 3.8 o successivo, nessuna dipendenza.
 1. **Impostazioni**: indirizzi da analizzare e community SNMP (v1 o v2c, sola lettura). Con **+** aggiungi altre reti e altre community.
 2. **Cerca switch**, poi seleziona quelli da usare.
 3. **Crea la mappa**. In **Tabella MAC** trovi i dati da cui è ricavata.
-4. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch apre solo i suoi. Clic su una porta per le sue VLAN, clic su uno switch per ingrandirlo con i nomi dentro le porte; un altro clic e torna la mappa.
+4. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch apre solo i suoi. Clic su una porta per le sue VLAN, clic su uno switch per i dettagli, un secondo clic per ingrandirlo con i nomi dentro le porte; un altro clic e torna la mappa.
 
 ## Immagini
 
 Le immagini mostrano una rete inventata, che non fa parte del programma.
 
-**Switch ingrandito**: clic sullo switch, i nomi sono dentro le porte.
+**Switch ingrandito**: secondo clic sullo switch, i nomi sono dentro le porte.
 
 ![Switch ingrandito al centro della finestra](immagini/switch-grande.png)
 
