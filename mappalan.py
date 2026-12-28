@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.19"
+VERSION = "3.20"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -606,6 +606,9 @@ def collect(net, ip, comm):
             read_stp("%s@%d" % (comm, v), v)
     vlan_config(d, col, lambda p: port_if.get(p, p))
     d["bports"] = {i: p for p, i in port_if.items()} or {i: i for i in d["stp"]}
+    for i in bundled(lag, d["stp"]):
+        for k in ("stp", "desig", "stp_vlans"):
+            d[k].pop(i, None)
     for p, v in nums(QBRIDGE + (4, 5, 1, 1)).items():
         d["pvid"][to_if(p)] = v
     fix_vlans(d)
@@ -1404,6 +1407,12 @@ def find_hidden(nodes, links, inspect, each):
             nodes[h]["hint"] = "%d dispositivi su %d sono macchine virtuali: può essere un server di virtualizzazione." % (virt, len(v))
 
 
+def bundled(lag, stp):
+    """Porte dentro un'aggregazione che ha un proprio stato Spanning Tree: conta solo quello. Alcuni switch (HP 1920)
+    danno le singole porte per bloccate, con se stesse come altro capo, anche quando l'aggregazione e' attiva."""
+    return [i for i, g in lag.items() if g and g != i and i in stp and g in stp]
+
+
 def stp_pairs(node):
     return [(p["bp"], p["sp"]) for p in node["ports"] if p.get("sp") and p.get("bp")]
 
@@ -2132,6 +2141,15 @@ class App:
         with self.lock:
             if epoch != self.epoch or i not in self.nodes:
                 return
+            if stp and not mapped:
+                for p in self.nodes[i]["ports"]:
+                    p["bp"] = bmap.get(p["i"], None if bmap else p["i"])
+            mine = {p["i"]: p for p in self.nodes[i]["ports"]}
+            for x in bundled({x: p.get("lag") for x, p in mine.items()},
+                             {x for x, p in mine.items() if p.get("bp") in stp}):
+                stp.pop(mine[x]["bp"], None)
+                desig.pop(mine[x]["bp"], None)
+                mine[x]["stp"] = None
             for k in stp:
                 if stp[k] == 2 and echo_port(desig.get(k), self.nodes[i]["macs"], k, stp_pairs(self.nodes[i])):
                     first, times = self.echo.get((i, k), (t, 0))
@@ -2140,9 +2158,6 @@ class App:
                         stp[k] = 3
                 else:
                     self.echo.pop((i, k), None)
-            if stp and not mapped:
-                for p in self.nodes[i]["ports"]:
-                    p["bp"] = bmap.get(p["i"], None if bmap else p["i"])
             if stp and set_peers(self.nodes, self.nodes[i], {
                     p["i"]: desig[p["bp"]] for p in self.nodes[i]["ports"] if desig.get(p.get("bp"))}, self.links):
                 self.bump()
@@ -2671,7 +2686,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.19">MappaLAN</h1>
+ <h1 title="Versione 3.20">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -2769,7 +2784,9 @@ const st=id=>S.status[id]?.s||"none";
 const col=id=>({up:"var(--up)",down:"var(--down)"}[st(id)]||"var(--mute)");
 const physical=n=>n.ports.filter(p=>!p.logical&&[6,117,62,69].includes(p.type)&&!/vlan|loop|null|^lo$|^br|cpu/i.test(p.name));
 /* Spanning Tree: conta solo su porte collegate, perché molti switch danno "blocking" anche a quelle libere */
-const stpOf=(id,i)=>{const n=N.get(id);if(!n||i==null)return 0;const c=n.ports.filter(p=>p.i===i||p.lag===i).map(p=>S.stp?.[id]?.[p.i]).filter(Boolean);return c.includes(2)||c.includes(6)?2:c[0]||0};
+const stpOf=(id,i)=>{const n=N.get(id);if(!n||i==null)return 0;const c=n.ports.filter(p=>p.i===i||p.lag===i).map(p=>S.stp?.[id]?.[p.i]).filter(Boolean);return c.includes(2)||c.includes(6)?2:c[0]||inLag(n,i)&&S.stp?.[id]?.[portOf(n,i).lag]||0};
+/* porta dentro un'aggregazione, senza uno stato proprio: vale quello dell'aggregazione, che si segnala una volta sola */
+const inLag=(n,i)=>{const p=portOf(n,i);return !!p?.lag&&p.lag!==i&&!S.stp?.[n.id]?.[i]};
 const blockedPort=(id,i)=>{const p=portOf(N.get(id),i);return !!p&&operOf(id,p)===1&&stpOf(id,i)===2};
 const blockedLink=l=>blockedPort(l.a,l.ap)||blockedPort(l.b,l.bp);
 const operOf=(id,p)=>S.oper[id]?.[p.i]??p.oper;
@@ -2832,7 +2849,7 @@ function farOf(n,p){const e=p.peer,far=(o,i)=>cut(title(o),32)+(pname(o,i)?" ("+
  if(e&&e.id&&N.has(e.id)){const k=nb.find(x=>x.o===e.id);return far(N.get(e.id),e.port??k?.his)}
  if(e)return"switch "+e.mac+(e.vendor?" "+cut(e.vendor,20):"");
  return nb.length?nb.map(x=>far(N.get(x.o),x.his)).join(", "):"altro capo non noto"}
-const blockedOf=n=>n.ports.filter(p=>!p.logical&&blockedPort(n.id,p.i)).sort((a,b)=>cmp(a.name,b.name));
+const blockedOf=n=>n.ports.filter(p=>!p.logical&&!inLag(n,p.i)&&blockedPort(n.id,p.i)).sort((a,b)=>cmp(a.name,b.name));
 function balloon(n){const all=blockedOf(n);if(!all.length)return null;const rows=all.map(p=>({i:p.i,lag:p.lag,port:short(p.name),to:" → "+farOf(n,p)})),head=all.length>1?all.length+" porte bloccate da STP":"1 porta bloccata da STP";
  return{rows,head,w:Math.max(tw(head,1),...rows.map(q=>tw(q.port+q.to,1)))*.93+20,h:(rows.length+1)*16+14}}
 /* secondi percorsi non bloccati da questo lato: sotto lo switch, la propria porta e dove arriva */

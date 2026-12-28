@@ -97,7 +97,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.19">MappaLAN</h1>
+ <h1 title="Versione 3.20">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -195,7 +195,9 @@ const st=id=>S.status[id]?.s||"none";
 const col=id=>({up:"var(--up)",down:"var(--down)"}[st(id)]||"var(--mute)");
 const physical=n=>n.ports.filter(p=>!p.logical&&[6,117,62,69].includes(p.type)&&!/vlan|loop|null|^lo$|^br|cpu/i.test(p.name));
 /* Spanning Tree: conta solo su porte collegate, perché molti switch danno "blocking" anche a quelle libere */
-const stpOf=(id,i)=>{const n=N.get(id);if(!n||i==null)return 0;const c=n.ports.filter(p=>p.i===i||p.lag===i).map(p=>S.stp?.[id]?.[p.i]).filter(Boolean);return c.includes(2)||c.includes(6)?2:c[0]||0};
+const stpOf=(id,i)=>{const n=N.get(id);if(!n||i==null)return 0;const c=n.ports.filter(p=>p.i===i||p.lag===i).map(p=>S.stp?.[id]?.[p.i]).filter(Boolean);return c.includes(2)||c.includes(6)?2:c[0]||inLag(n,i)&&S.stp?.[id]?.[portOf(n,i).lag]||0};
+/* porta dentro un'aggregazione, senza uno stato proprio: vale quello dell'aggregazione, che si segnala una volta sola */
+const inLag=(n,i)=>{const p=portOf(n,i);return !!p?.lag&&p.lag!==i&&!S.stp?.[n.id]?.[i]};
 const blockedPort=(id,i)=>{const p=portOf(N.get(id),i);return !!p&&operOf(id,p)===1&&stpOf(id,i)===2};
 const blockedLink=l=>blockedPort(l.a,l.ap)||blockedPort(l.b,l.bp);
 const operOf=(id,p)=>S.oper[id]?.[p.i]??p.oper;
@@ -258,7 +260,7 @@ function farOf(n,p){const e=p.peer,far=(o,i)=>cut(title(o),32)+(pname(o,i)?" ("+
  if(e&&e.id&&N.has(e.id)){const k=nb.find(x=>x.o===e.id);return far(N.get(e.id),e.port??k?.his)}
  if(e)return"switch "+e.mac+(e.vendor?" "+cut(e.vendor,20):"");
  return nb.length?nb.map(x=>far(N.get(x.o),x.his)).join(", "):"altro capo non noto"}
-const blockedOf=n=>n.ports.filter(p=>!p.logical&&blockedPort(n.id,p.i)).sort((a,b)=>cmp(a.name,b.name));
+const blockedOf=n=>n.ports.filter(p=>!p.logical&&!inLag(n,p.i)&&blockedPort(n.id,p.i)).sort((a,b)=>cmp(a.name,b.name));
 function balloon(n){const all=blockedOf(n);if(!all.length)return null;const rows=all.map(p=>({i:p.i,lag:p.lag,port:short(p.name),to:" → "+farOf(n,p)})),head=all.length>1?all.length+" porte bloccate da STP":"1 porta bloccata da STP";
  return{rows,head,w:Math.max(tw(head,1),...rows.map(q=>tw(q.port+q.to,1)))*.93+20,h:(rows.length+1)*16+14}}
 /* secondi percorsi non bloccati da questo lato: sotto lo switch, la propria porta e dove arriva */

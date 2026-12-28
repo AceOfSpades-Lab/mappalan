@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.19"
+VERSION = "3.20"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -606,6 +606,9 @@ def collect(net, ip, comm):
             read_stp("%s@%d" % (comm, v), v)
     vlan_config(d, col, lambda p: port_if.get(p, p))
     d["bports"] = {i: p for p, i in port_if.items()} or {i: i for i in d["stp"]}
+    for i in bundled(lag, d["stp"]):
+        for k in ("stp", "desig", "stp_vlans"):
+            d[k].pop(i, None)
     for p, v in nums(QBRIDGE + (4, 5, 1, 1)).items():
         d["pvid"][to_if(p)] = v
     fix_vlans(d)
@@ -1404,6 +1407,12 @@ def find_hidden(nodes, links, inspect, each):
             nodes[h]["hint"] = "%d dispositivi su %d sono macchine virtuali: può essere un server di virtualizzazione." % (virt, len(v))
 
 
+def bundled(lag, stp):
+    """Porte dentro un'aggregazione che ha un proprio stato Spanning Tree: conta solo quello. Alcuni switch (HP 1920)
+    danno le singole porte per bloccate, con se stesse come altro capo, anche quando l'aggregazione e' attiva."""
+    return [i for i, g in lag.items() if g and g != i and i in stp and g in stp]
+
+
 def stp_pairs(node):
     return [(p["bp"], p["sp"]) for p in node["ports"] if p.get("sp") and p.get("bp")]
 
@@ -2132,6 +2141,15 @@ class App:
         with self.lock:
             if epoch != self.epoch or i not in self.nodes:
                 return
+            if stp and not mapped:
+                for p in self.nodes[i]["ports"]:
+                    p["bp"] = bmap.get(p["i"], None if bmap else p["i"])
+            mine = {p["i"]: p for p in self.nodes[i]["ports"]}
+            for x in bundled({x: p.get("lag") for x, p in mine.items()},
+                             {x for x, p in mine.items() if p.get("bp") in stp}):
+                stp.pop(mine[x]["bp"], None)
+                desig.pop(mine[x]["bp"], None)
+                mine[x]["stp"] = None
             for k in stp:
                 if stp[k] == 2 and echo_port(desig.get(k), self.nodes[i]["macs"], k, stp_pairs(self.nodes[i])):
                     first, times = self.echo.get((i, k), (t, 0))
@@ -2140,9 +2158,6 @@ class App:
                         stp[k] = 3
                 else:
                     self.echo.pop((i, k), None)
-            if stp and not mapped:
-                for p in self.nodes[i]["ports"]:
-                    p["bp"] = bmap.get(p["i"], None if bmap else p["i"])
             if stp and set_peers(self.nodes, self.nodes[i], {
                     p["i"]: desig[p["bp"]] for p in self.nodes[i]["ports"] if desig.get(p.get("bp"))}, self.links):
                 self.bump()

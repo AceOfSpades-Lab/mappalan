@@ -47,11 +47,12 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 - L'HP 1820 scambia porte tagged e untagged: lo si riconosce dal PVID (`fix_vlans`). Prova: `vlan_scambiate`.
 - Una porta bloccata che indica se stessa come altro capo e' quasi sempre appena collegata: si segnala solo dopo un minuto (`echo_port`). Prova: `porta_in_attesa`.
 - Porta bloccata, altro capo: i MikroTik possono numerare le porte in Spanning Tree diversamente da SNMP (`own_ids`), e uno switch con Spanning Tree spento fa sembrare di avere davanti quello dopo (`beyond`). Prova: `stp_altro_capo`.
+- Aggregazioni e Spanning Tree: conta lo stato dell'aggregazione, non delle sue porte (`bundled`); l'HP 1920 da' le singole porte per bloccate con se stesse come altro capo. Prova: `stp_aggregati`.
 - Gli apparati possono mandare valori anomali: usare `nums()` per i numeri e `quad()` per gli IP.
 - Sicurezza della pagina: chiave nel collegamento che diventa cookie, controllo di Host e dell'intestazione `X-MappaLAN`, nessun `innerHTML`.
 
 ## Stato (28 dicembre 2026)
 
-- Pubblicata la 3.19 (rete grande: anche la radice parte chiusa). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.20 (stato STP delle aggregazioni). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.
