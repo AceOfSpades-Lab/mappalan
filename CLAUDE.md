@@ -24,7 +24,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 6. Le porte sono disegnate nell'ordine del frontale vero, non in quello SNMP.
 7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch solo i suoi. Con più di 250 apparati la mappa si apre con tutti i dispositivi chiusi, anche quelli della radice.
 8. Clic su una porta: popup con VLAN untagged e tagged. **Primo clic su uno switch**: solo selezione e dettagli. **Secondo clic sullo stesso switch**: si ingrandisce al centro con i nomi dentro le porte; un altro clic e tutto torna come prima.
-9. Ogni cliente ha un archivio separato; prima della scelta non si interroga nulla in rete.
+9. Il programma si lancia dal PC di ogni cliente: **un solo profilo per PC**. Si crea con il nome del cliente, ogni modifica si salva da sola, al riavvio si ritrova il profilo da aprire, rinominare o eliminare. Niente "Usa senza salvare" né secondo profilo; più profili si vedono solo se creati da versioni vecchie. Prima di aprirlo non si interroga nulla in rete.
 10. Non chiedere mai password o token. Incollare tabelle ARP o leggere SNMP dal firewall: accantonato per prudenza, non proporlo come attivo.
 11. **Programma autonomo, senza dati finti**: niente rete demo, pulsanti demo o nomi inventati in `sorgenti/`. Stanno solo in `prove/`.
 12. Riquadro **Cambi di porta** in alto a destra sulla mappa, riducibile: ogni porta di switch che si accende, si spegne o viene bloccata da STP.
@@ -57,6 +57,6 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Stato (29 dicembre 2026)
 
-- Pubblicata la 3.22 (switch spostabili uno per uno, un cavo per ogni switch gestito). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.23 (un solo profilo cliente per PC, salvato da solo). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

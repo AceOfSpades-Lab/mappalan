@@ -78,7 +78,7 @@ td .dot{margin-right:6px}
 dialog{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);width:min(540px,94vw);max-height:90vh;padding:20px}
 dialog.wide{width:min(1000px,96vw)}.scroll{overflow:auto;max-height:56vh;border:1px solid var(--line);border-radius:5px;padding:0 10px}.scroll th{top:0}.scroll td{white-space:nowrap}.scroll td.wrap{white-space:normal}
 .filters{display:grid;grid-template-columns:minmax(150px,1fr) 2fr;gap:8px;margin:10px 0}.pickrow{cursor:pointer}.mono{font-family:Consolas,ui-monospace,monospace}
-#cList{max-height:44vh;overflow:auto;margin-top:12px}.cli{display:flex;gap:6px;margin-bottom:6px}.cli .go{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}.cli .go .sub{margin-left:8px}#bCli{max-width:220px;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+#cList{max-height:44vh;overflow:auto;margin-top:12px}.cli{display:flex;gap:6px;margin-bottom:6px;align-items:center}.cli .go{flex:1;min-width:0;overflow-wrap:anywhere}.cli .go .sub{display:block}.cli input{flex:1;min-width:0}#bCli{max-width:220px;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 dialog::backdrop{background:#0b1116aa}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .hint{font-size:12px;color:var(--soft);margin:4px 0 0}
@@ -100,8 +100,8 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.22">MappaLAN</h1>
- <button id="bCli" title="Cambia cliente" hidden></button>
+ <h1 title="Versione 3.23">MappaLAN</h1>
+ <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
  <button id="bPick">Switch</button>
@@ -156,12 +156,12 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
  <p id="sErr" role="alert"></p>
  <div class="foot"><button type="button" id="sNo">Annulla</button><button type="button" id="sOk">Salva</button><button type="button" class="main" id="sGo">Salva e cerca gli switch</button></div>
 </form></dialog>
-<dialog id="dCli" aria-labelledby="cT"><h2 id="cT">Quale cliente?</h2>
- <p class="sub">Ogni cliente ha mappa, indirizzi e community separati. Finché non scegli, non interrogo nulla in rete.</p>
+<dialog id="dCli" aria-labelledby="cT"><h2 id="cT">Profilo del cliente</h2>
+ <p class="sub" id="cSub"></p>
  <div id="cList"></div>
- <form id="cNew"><label for="cName">Nuovo cliente</label><div style="display:flex;gap:8px"><input id="cName" maxlength="80" autocomplete="off" placeholder="Nome del cliente"><button class="main">Crea</button></div></form>
+ <form id="cNew" hidden><label for="cName">Nome del cliente</label><div style="display:flex;gap:8px"><input id="cName" maxlength="80" autocomplete="off"><button class="main">Crea</button></div></form>
  <p id="cErr" class="bad" role="alert"></p>
- <div class="foot"><button type="button" id="cTemp" title="Alla chiusura non resta nulla sul PC">Usa senza salvare</button><button type="button" id="cNo">Chiudi</button></div></dialog>
+ <div class="foot"><button type="button" id="cNo" hidden>Chiudi</button></div></dialog>
 <dialog id="dPick" class="wide" aria-labelledby="pT"><h2 id="pT">Switch trovati</h2>
  <p class="sub" id="pSub"></p>
  <div class="acts"><button type="button" id="pAll">Seleziona tutti</button><button type="button" id="pNone">Nessuno</button><button type="button" id="pAgain">Cerca di nuovo</button></div>
@@ -660,14 +660,20 @@ $("#scan").onclick=()=>run(api(S.scan.running?"cancel":"scan"));
 /* ---------- clienti ---------- */
 const dc=$("#dCli");
 async function cliDo(cmd,d,stay){$("#cErr").textContent="";try{if(!stay){fitted=false;sel=null;flip.clear();closePop()}await api(cmd,d);if(stay)await cliList();else dc.close()}catch(e){$("#cErr").textContent=e.message}}
-async function cliList(){const l=(await api("clients",{})).list;$("#cList").replaceChildren(...l.map(c=>{
- const go=el("button",{type:"button",className:"go",on:{click:()=>c.open?dc.close():cliDo("open",{client:c.id})}},el("b",{textContent:c.name}),el("span",{className:"sub",textContent:c.open?"aperto":c.last?"mappa del "+new Date(c.last*1000).toLocaleDateString("it-IT"):"senza mappa"}));
- const ren=el("button",{type:"button",textContent:"Rinomina",on:{click:()=>{if(ren.ok)return ren.ok();const i=el("input",{value:c.name,maxLength:80,"aria-label":"Nuovo nome"}),ok=()=>cliDo("rename",{client:c.id,name:i.value},true);go.replaceWith(i);i.focus();i.select();ren.textContent="Salva";ren.ok=ok;i.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();ok()}}}}});
- const del=el("button",{type:"button",textContent:"Elimina",on:{click:()=>{if(del.dataset.sure)return cliDo("forget",{client:c.id},true);del.dataset.sure=1;del.textContent="Elimino tutto?";del.classList.add("bad");setTimeout(()=>{delete del.dataset.sure;del.textContent="Elimina";del.classList.remove("bad")},4000)}}});
- return el("div",{className:"cli"},go,ren,del)}));$("#cNo").hidden=!S.opened}
-async function openCli(){$("#cErr").textContent="";$("#cName").value="";if(!dc.open)dc.showModal();try{await cliList()}catch(e){$("#cErr").textContent=e.message}if(!$("#cList").children.length)$("#cName").focus()}
+async function cliList(){const l=(await api("clients",{})).list,here=l.some(c=>c.open);
+ $("#cT").textContent=l.length?(l.length>1?"Profili salvati":"Profilo salvato"):"Crea il profilo del cliente";
+ $("#cSub").textContent=l.length?"Mappa, impostazioni e modifiche si salvano da sole."+(here?"":" Finché non lo apri, non interrogo nulla in rete."):"Mappa, impostazioni e modifiche si salveranno da sole su questo PC. Finché non lo crei, non interrogo nulla in rete.";
+ $("#cList").replaceChildren(...l.map(cliRow));$("#cNew").hidden=l.length>0;$("#cNo").hidden=!S.opened;
+ const f=l.length?$("#cList .open"):$("#cName");if(f)f.focus()}
+function cliRow(c){const row=el("div",{className:"cli"}),btn=(t,k,f)=>el("button",{type:"button",textContent:t,className:k,on:{click:f}});
+ const base=()=>row.replaceChildren(el("div",{className:"go"},el("b",{textContent:c.name}),el("span",{className:"sub",textContent:c.open?"aperto":c.last?"mappa del "+new Date(c.last*1000).toLocaleString("it-IT",{day:"numeric",month:"numeric",year:"numeric",hour:"2-digit",minute:"2-digit"}):"senza mappa"})),
+  ...(c.open?[]:[btn("Apri","main open",()=>cliDo("open",{client:c.id}))]),btn("Rinomina","",ren),btn("Elimina","",del));
+ const ren=()=>{const i=el("input",{value:c.name,maxLength:80,"aria-label":"Nuovo nome"}),ok=()=>cliDo("rename",{client:c.id,name:i.value},true);i.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();ok()}};row.replaceChildren(i,btn("Salva","main",ok),btn("Annulla","",base));i.focus();i.select()};
+ const del=()=>{const no=btn("Annulla","",base);row.replaceChildren(el("div",{className:"go ask",textContent:"Elimino «"+c.name+"» con mappa, impostazioni e modifiche? Non si può annullare."}),btn("Elimina tutto","bad",()=>{if(c.open)S.opened=false;cliDo("forget",{client:c.id},true)}),no);no.focus()};
+ base();return row}
+async function openCli(){$("#cErr").textContent="";$("#cName").value="";if(!dc.open)dc.showModal();try{await cliList()}catch(e){$("#cErr").textContent=e.message}}
 $("#bCli").onclick=openCli;$("#cNo").onclick=()=>dc.close();dc.addEventListener("cancel",e=>{if(!S.opened)e.preventDefault()});dc.addEventListener("close",()=>{if(S.loaded&&!S.opened)openCli()});
-$("#cNew").addEventListener("submit",e=>{e.preventDefault();cliDo("new",{name:$("#cName").value})});$("#cTemp").onclick=()=>cliDo("new",{temp:true});
+$("#cNew").addEventListener("submit",e=>{e.preventDefault();cliDo("new",{name:$("#cName").value})});
 
 /* ---------- scelta degli switch ---------- */
 let chosen=new Set();

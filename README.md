@@ -34,7 +34,7 @@ Richiede Python 3.8 o successivo, nessuna dipendenza.
 
 ## Uso
 
-0. **Scegli il cliente** o creane uno: ognuno ha mappa, indirizzi e community separati. Finché non scegli, il programma non interroga nulla. "Usa senza salvare" non lascia dati sul disco.
+0. **Crea il profilo del cliente** scrivendone il nome: da lì in poi mappa, impostazioni e modifiche si salvano da sole su quel PC. Al riavvio ritrovi il profilo, da aprire, rinominare o eliminare. Finché non lo apri, il programma non interroga nulla.
 1. **Impostazioni**: indirizzi da analizzare e community SNMP (v1 o v2c, sola lettura). Con **+** aggiungi altre reti e altre community.
 2. **Cerca switch**, poi seleziona quelli da usare.
 3. **Crea la mappa**. In **Tabella MAC** trovi i dati da cui è ricavata.
