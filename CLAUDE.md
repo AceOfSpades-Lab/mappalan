@@ -50,6 +50,7 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 - Una porta bloccata che indica se stessa come altro capo e' quasi sempre appena collegata: si segnala solo dopo un minuto (`echo_port`). Prova: `porta_in_attesa`.
 - Porta bloccata, altro capo: i MikroTik possono numerare le porte in Spanning Tree diversamente da SNMP (`own_ids`), e uno switch con Spanning Tree spento fa sembrare di avere davanti quello dopo (`beyond`). Prova: `stp_altro_capo`.
 - Aggregazioni e Spanning Tree: conta lo stato dell'aggregazione, non delle sue porte (`bundled`); l'HP 1920 da' le singole porte per bloccate con se stesse come altro capo. Prova: `stp_aggregati`.
+- Uno switch occupato puo' smettere di rispondere a meta' tabella: `walk` riprova con delle pause, `whole_ports` completa le colonne delle porte, `bridge_if` chiede da sola la porta che manca. Senza, sul frontale mancano porte e le aggregazioni compaiono col numero di bridge ("55") e non si aprono. Prova: `porte_mancanti`.
 - Gli apparati possono mandare valori anomali: usare `nums()` per i numeri e `quad()` per gli IP.
 - Cambi di porta (`portlog`, `port_change`): li rileva solo il monitoraggio; la scansione lascia lo stato vecchio alle porte cambiate e sveglia il monitoraggio, cosi' nessun cambio si perde o si ripete. Prova: `cambi_porte`.
 - Percorsi dei cavi (`findRoutes`): una griglia comune a cavi grigi, gialli e blu; un punto occupato si puo' solo incrociare ad angolo retto. Mentre si trascina si rifanno solo i cavi toccati. `offsets`: [x, y] dello switch, piu' [x, y] del ramo per le mappe vecchie. Prova: `connettori`.
@@ -57,6 +58,6 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Stato (29 dicembre 2026)
 
-- Pubblicata la 3.24 (un solo profilo cliente per PC, salvato da solo; `MAPPALAN_TEMP` vale per un solo avvio). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.25 (porte complete anche se lo switch si ferma a meta' lettura). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

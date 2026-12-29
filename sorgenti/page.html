@@ -100,7 +100,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.24">MappaLAN</h1>
+ <h1 title="Versione 3.25">MappaLAN</h1>
  <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -189,7 +189,7 @@ async function api(cmd,d={}){const r=await fetch("/api/"+cmd,{method:"POST",head
 function run(p){p.catch(e=>notice(e.message))}
 let note="";function notice(m){note=m;bar();clearTimeout(notice.t);notice.t=setTimeout(()=>{note="";bar()},6000)}
 const title=n=>n.label||n.name||n.ip||n.macs[0]||n.id;
-const short=s=>String(s).replace(/TenGigabitEthernet/i,"Te").replace(/TwentyFiveGigE/i,"Twe").replace(/GigabitEthernet/i,"Gi").replace(/FastEthernet/i,"Fa").replace(/Port-channel/i,"Po").replace(/^ethernet\s*/i,"Eth");
+const short=s=>String(s).replace(/Bridge-Aggregation/i,"BAGG").replace(/TenGigabitEthernet/i,"Te").replace(/TwentyFiveGigE/i,"Twe").replace(/GigabitEthernet/i,"Gi").replace(/FastEthernet/i,"Fa").replace(/Port-channel/i,"Po").replace(/^ethernet\s*/i,"Eth");
 const cut=(s,n)=>s.length>n?s.slice(0,n-1)+"…":s;
 const portOf=(n,i)=>n&&i!=null&&n.ports.find(p=>p.i===i);
 const pname=(n,i)=>{const p=portOf(n,i);return p?short(p.name):i==null?"":String(i)};

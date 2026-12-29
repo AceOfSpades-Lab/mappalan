@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.24"
+VERSION = "3.25"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -252,7 +252,7 @@ class RealNet:
             if size > 1:
                 return snmp_request(ip, community, 5, [cur], 1, 0, size, timeout, retries, self.port)
             return snmp_request(ip, community, 1, [cur], v, 0, 0, timeout, retries, self.port)
-        first, stop = True, time.monotonic() + 300
+        first, stop, waits = True, time.monotonic() + 300, [1, 3]
         while len(out) < limit:
             if time.monotonic() > stop:               # risponde, ma all'infinito o troppo lentamente
                 self.dead.add(ip)
@@ -265,6 +265,11 @@ class RealNet:
                         if r:
                             size = self.bulk[ip] = smaller
                             break
+            if not r and out and (v or r is None):
+                # si e' fermato a meta' tabella: spesso e' solo occupato. Fermarsi qui farebbe sparire delle porte
+                while not r and waits:
+                    time.sleep(waits.pop(0))
+                    r = ask(1, 1.5, 2)
             first = False
             if not r:
                 # tabella non gestita (silenzio) oppure apparato irraggiungibile? Si rinuncia solo nel secondo caso
@@ -494,7 +499,8 @@ def collect(net, ip, comm):
     cols = {n: by_if(IFT + (c,)) for n, c in dict(descr=2, mac=6).items()}
     cols.update({n: nums(IFT + (c,)) for n, c in dict(type=3, speed=5, admin=7, oper=8).items()})
     cols.update({n: by_if(IFX + (c,)) for n, c in dict(name=1, alias=18).items()}, high=nums(IFX + (15,)))
-    for i in cols["descr"] or cols["oper"]:
+    d["short"] = whole_ports(net, ip, comm, cols, by_if)
+    for i in sorted(set(cols["descr"]) | set(cols["type"]) | set(cols["oper"])):
         high = cols["high"].get(i) or 0
         d["ifs"][i] = dict(descr=text(cols["descr"].get(i)), name=label(cols["name"].get(i)),
                            alias=text(cols["alias"].get(i)), type=cols["type"].get(i) or 0,
@@ -533,13 +539,29 @@ def collect(net, ip, comm):
     # --- tabelle di inoltro (MAC -> porta)
     base = mac_of(net.get(ip, comm, BRIDGE + (1, 1, 0)))
     d["bridge"] = base if good_mac(base) else None
-    port_if = {k: v for k, v in nums(BRIDGE + (1, 4, 1, 2)).items() if v}
+    raw = nums(BRIDGE + (1, 4, 1, 2))
+    many = net.get(ip, comm, BRIDGE + (1, 2, 0)) if raw else 0
+    if isinstance(many, int) and len(raw) < many:     # tabella letta a meta'
+        raw.update(nums(BRIDGE + (1, 4, 1, 2)))
+    port_if = {k: v for k, v in raw.items() if v}
+    asked, misses = set(), []
+
+    def bridge_if(p):
+        """Interfaccia di una porta di bridge. Se nella tabella manca, la si chiede da sola."""
+        if port_if and p not in port_if and p not in asked and len(misses) < 3:
+            asked.add(p)
+            v = net.get(ip, comm, BRIDGE + (1, 4, 1, 2, p))
+            if isinstance(v, int) and v:
+                port_if[p] = v
+            else:
+                misses.append(p)
+        return port_if.get(p, p)
 
     phys = [i for i, f in sorted(d["ifs"].items()) if f["type"] in (6, 62, 69, 117)
             and i not in d["logical"]]
 
     def to_if(p):
-        i = port_if.get(p, p)
+        i = bridge_if(p)
         if p not in port_if and p not in d["ifs"] and 0 < p <= len(phys):
             i = phys[p - 1]                           # manca la tabella di conversione: si va per posizione
         i = d["logical"].get(i) or i                  # MAC visto su una VLAN: conta la porta fisica sotto
@@ -556,13 +578,13 @@ def collect(net, ip, comm):
                 d["stpid"].setdefault(port_if.get(k[-1], k[-1]), n)
             pairs = [(k[-1], n) for k, n in ids.items()]
             for k, v in table.items():
-                i, peer = port_if.get(k[-1], k[-1]), bridge_peer(who.get(k), port.get(k))
+                i, peer = bridge_if(k[-1]), bridge_peer(who.get(k), port.get(k))
                 if v in (2, 6) and peer:
                     d["desig"].setdefault(i, peer)
                 if v == 2 and echo_port(peer, own, k[-1], pairs):
                     table[k] = 3                      # in transizione: se dura, lo segnala il monitoraggio
         for k, v in table.items():
-            i = port_if.get(k[-1], k[-1])
+            i = bridge_if(k[-1])
             if v in (1, 2, 3, 4, 5, 6) and i in d["ifs"]:
                 if vlan is None:
                     d["stp"][i] = v
@@ -604,7 +626,9 @@ def collect(net, ip, comm):
             port_if.update(nums(BRIDGE + (1, 4, 1, 2), "%s@%d" % (comm, v)))
             read_fdb("%s@%d" % (comm, v), v)
             read_stp("%s@%d" % (comm, v), v)
-    vlan_config(d, col, lambda p: port_if.get(p, p))
+    for i in {p for p, _ in d["fdb"].values()} - set(d["ifs"]):        # porta usata ma non descritta: si vede lo stesso
+        d["ifs"][i] = dict(descr="", name="", alias="", type=0, speed=0, oper=1, admin=1, mac=None)
+    vlan_config(d, col, bridge_if)
     d["bports"] = {i: p for p, i in port_if.items()} or {i: i for i in d["stp"]}
     for i in bundled(lag, d["stp"]):
         for k in ("stp", "desig", "stp_vlans"):
@@ -617,6 +641,41 @@ def collect(net, ip, comm):
         len(phys) >= 5 and bool(d["services"] & 2 or re.search(r"switch", d["descr"], re.I)))
     d["macs"] = sorted({m for m in [d["bridge"]] + [f["mac"] for f in d["ifs"].values()] if good_mac(m)})
     return d
+
+
+def whole_ports(net, ip, comm, cols, by_if):
+    """Completa l'elenco delle porte: uno switch occupato puo' fermarsi a meta' di una colonna, e le porte che mancano non
+    si vedrebbero sul frontale. Restituisce quante porte restano senza tipo o stato."""
+    must = dict(descr=2, type=3, oper=8, admin=7)
+    fit = lambda n, v: {i: x for i, x in v.items() if n == "descr" or isinstance(x, int)}
+    every = lambda: set().union(*(cols[n] for n in must))
+    gaps = lambda: {n: every() - set(cols[n]) for n in must}
+    if not every():
+        return 0
+    total = net.get(ip, comm, IFT[:-2] + (1, 0))
+    for _ in range(2):
+        few = isinstance(total, int) and len(every()) < total
+        todo = [n for n, m in gaps().items() if m or few and n == "descr"]
+        before = sum(len(cols[n]) for n in must)
+        for n in todo:
+            cols[n].update(fit(n, by_if(IFT + (must[n],))))
+        if sum(len(cols[n]) for n in must) == before:
+            break                                     # rileggere non aggiunge nulla
+    misses = 0
+    for n, m in gaps().items():
+        for i in sorted(m)[:128]:
+            if misses >= 3:
+                break
+            v = fit(n, {i: net.get(ip, comm, IFT + (must[n], i))}) if misses < 3 else {}
+            if v.get(i) is None:
+                misses += 1
+            else:
+                cols[n].update(v)
+                misses = 0
+    if cols["name"]:                                  # colonna facoltativa: si rilegge solo se e' a meta'
+        if every() - set(cols["name"]):
+            cols["name"].update(by_if(IFX + (1,)))
+    return len(gaps()["type"] | gaps()["oper"])
 
 
 def brief(net, ip, comm):
@@ -1989,6 +2048,11 @@ class App:
         now, got = time.time(), {}
         for d in devs:
             c = self.cache.get(d["ip"])
+            if d.get("short"):
+                self.event("warn", "%s: %d porte lette solo in parte, sul frontale possono mancare. Aggiorna la mappa." % (
+                    d["name"] or d["ip"], d["short"]))
+                for i, f in d["ifs"].items():         # il tipo di una porta non cambia: vale quello gia' noto
+                    f["type"] = f["type"] or (c["dev"]["ifs"].get(i) or {}).get("type", 0) if c else f["type"]
             if c and c["dev"]["fdb"] and not d["fdb"]:
                 self.event("warn", "%s: tabella MAC non letta, uso quella del %s." % (
                     d["name"] or d["ip"], time.strftime("%d/%m %H:%M", time.localtime(c["t"]))))
