@@ -12,7 +12,7 @@ for x, p, y, q in (("sw-uffici-p2", 120, "sw-produzione", 112), ("sw-core", 140,
                    ("sw-uffici-p1", 131, "sw-uffici-p2", 121)):
     a.links.append(dict(a=ids[x], ap=p, b=ids[y], bp=q, via="mac", approx=False, second=True))
 H = type("H", (m.Handler,), dict(app=a)); srv = m.Server(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
-JS = """()=>{const box=[...pos].filter(([k])=>isBox(N.get(k))).map(([k,p])=>[p.x+1,p.cy-p.h/2-(p.up||0)+1,p.x+p.w-1,p.cy+p.h/2+tagH(p)-1]);let n=0,bad=0,under=0;
+JS = """()=>{const box=[...pos].filter(([k])=>isBox(N.get(k))).flatMap(([k,p])=>[[p.x+1,p.cy-p.h/2+1,p.x+p.w-1,p.cy+p.h/2+tagH(p)-1],...(p.b?[[p.x+1,p.cy-p.h/2-p.up+1,p.x+p.b.w-1,p.cy]]:[])]);let n=0,bad=0,under=0;
  for(const e of document.querySelectorAll('#view path[data-extra],#view path[data-stp],#view path[stroke-width][fill=none]:not([transform])')){n++;const d=e.getAttribute('d');if(/[CQSTAcqsta]/.test(d)){bad++;continue}
   let x=0,y=0;const P=[];for(const[,c,v]of d.matchAll(/([MLHVhv])([^MLHVhv]*)/g)){const u=v.trim().split(/[ ,]+/).map(Number);if(c==='M'||c==='L')[x,y]=u;else if(c==='H')x=u[0];else if(c==='V')y=u[0];else if(c==='h')x+=u[0];else y+=u[0];P.push([x,y])}
   for(let k=1;k<P.length;k++){const[p,q]=[P[k-1],P[k]];if(p[0]!==q[0]&&p[1]!==q[1])bad++;

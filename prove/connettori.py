@@ -1,4 +1,4 @@
-"""Fra switch gestiti ogni cavo e' a se' e segue lo switch spostato: squadrato, senza sovrapporsi ne' passare sotto uno
+"""Fra switch gestiti ogni cavo (grigio, giallo o blu) e' a se', segue lo switch spostato e cambia lato di attacco: squadrato, senza sovrapporsi ne' passare sotto uno
 switch. Switch non gestiti e dispositivi restano sulla linea comune del loro switch e si muovono con lui."""
 import _base
 import random, sys, tempfile, threading, time
@@ -26,7 +26,7 @@ def rete(n, seme):
     porta = lambda i: usate.__setitem__(i, usate.get(i, 0) + 1) or usate[i]
     for k in range(n):
         i = "02:00:00:00:%02x:%02x" % (k // 256, k % 256)
-        nodi[i] = dict(id=i, type="switch", name="switch-%02d" % k, ip="10.0.0.%d" % (k + 1), ips=["10.0.0.%d" % (k + 1)], macs=[i], descr="", location="", snmp=True, community="x", vlans={}, vlancfg=False, hw=None, first=1, last=1,
+        nodi[i] = dict(id=i, type="switch", name="switch-%02d" % k, ip="10.0.0.%d" % (k + 1), ips=["10.0.0.%d" % (k + 1)], macs=[i], descr="", location="", snmp=True, community="x", vlans={}, vlancfg=False, hw=None, inside=True, first=1, last=1,
                        ports=[dict(i=p, name="Gi1/0/%d" % p, descr="", alias="", type=6, speed=10**9, oper=1, admin=1, pvid=1, lag=None, logical=False, stp=5, bp=p, sp=None, stpv=None, untag="", tag="", heard="") for p in range(1, r.choice((9, 25, 49)))])
         if k:
             sw = [x for x in nodi if nodi[x]["type"] == "switch" and x != i]; o = sw[r.choice((0, r.randrange(k), k - 1))]
@@ -79,6 +79,20 @@ with sync_playwright() as p:
     i = pg.evaluate("[...N.values()].find(x=>x.name==='sw-magazzino').id"); v = [dove(n)[:2] for n in ("sw-magazzino", "sw-produzione")]; a.offsets = {i: [70, 40]}; a.bump(); pg.wait_for_function("Object.keys(S.offsets).length===1", timeout=9000); pg.wait_for_timeout(100)
     w = [dove(n)[:2] for n in ("sw-magazzino", "sw-produzione")]; dico("mappe vecchie: il ramo resta dov'era", [[round(q[0] - r[0]), round(q[1] - r[1])] for q, r in zip(w, v)], [[70, 40]] * 2)
     a.command("offsets", dict(id=i, dx=10, dy=5)); dico("  e poi si sposta da solo", a.offsets[i], [10, 5, 70, 40])
+
+    a.settings["ranges"] = "10.0.0.0/24"                    # i cavi blu si disegnano solo fra switch negli indirizzi scelti
+    # due switch con un cavo grigio, uno giallo e uno blu: tutti si attaccano dal lato dell'altro switch, mai da quello opposto
+    a.nodes, a.links = rete(2, 3); a.nodes = {i: n for i, n in a.nodes.items() if n["type"] == "switch"}; u, v = list(a.nodes); a.links = [dict(a=u, ap=1, b=v, bp=1, via="mac", approx=False), dict(a=u, ap=2, b=v, bp=2, via="mac", approx=False, second=True)]
+    a.nodes[v]["ports"][3].update(stp=2, peer=dict(mac=u, id=u, port=4, bp=1, vendor="")); a.root_choice = u
+    LATI = "(([u,v])=>routeMemo.map(w=>{const f=(id,s)=>{const o=outer(id);return s.x===o.r?'destra':s.x===o.x?'sinistra':s.y<pos.get(id).cy?'sopra':'sotto'},r=w.a===u;return[w.kind,f(u,r?w.s:w.t),f(v,r?w.t:w.s)]}).sort())"
+    opposto = dict(destra="sinistra", sinistra="destra", sopra="sotto", sotto="sopra"); usati = {}
+    for lato, off in dict(destra=[200, 0, 0, 0], sinistra=[-1250, 0, 0, 0], sopra=[-330, -500, 0, 0], sotto=[-330, 500, 0, 0]).items():
+        a.offsets = {v: off}; a.bump(); pg.wait_for_function("([v,o])=>S.nodes.length===2&&JSON.stringify(S.offsets[v])===JSON.stringify(o)", arg=[v, off], timeout=9000); pg.evaluate("fit()"); pg.wait_for_timeout(100)
+        r = pg.evaluate(LATI, [u, v]); dico("altro switch a " + lato, [k for k, x, y in r if x == opposto[lato] or y == lato], []); dico("  cavi", [k for k, _, _ in r], ["side", "stp", "tree"]); misura("  disegno")
+        for k, x, _ in r:
+            usati.setdefault(k, set()).add(x)
+        dico("  porte scritte ai due capi di gialli e blu", pg.evaluate("[document.querySelectorAll('[data-stp-label]').length,document.querySelectorAll('[data-side-label]').length]"), [2, 2]); pg.screenshot(path=_base.TMP + "/lati_%s.png" % lato)
+    dico("tutti cambiano lato", {k: len(x) >= 3 for k, x in usati.items()}, dict(side=True, stp=True, tree=True))
 
     lenti = []
     for n, seme in ((8, 1), (15, 2), (15, 3), (30, 4), (30, 5), (30, 6), (60, 7)):

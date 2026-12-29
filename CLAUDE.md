@@ -20,7 +20,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 2. **Mai dati di clienti nel repository**: nomi, IP, community, mappe, CSV, immagini di reti vere. File del genere solo in `privato/`, esclusa da git. Le immagini si fanno solo con `prove/rete_demo.py`.
 3. La topologia si ricava **solo** dalla tabella MAC (switch, MAC, porta fisica) degli switch selezionati. Niente LLDP o CDP.
 4. Gli switch si scelgono da un elenco di quelli trovati con SNMP funzionante.
-5. Porte bloccate da STP: fumetto arancione sopra lo switch, con porta e altro capo. Linee gialle tutte dello stesso spessore, dal bordo sotto dello switch, che non passano mai sotto uno switch né rientrano in quello di partenza. **Tutte le linee, di ogni colore, sono squadrate**: solo tratti orizzontali e verticali, angoli vivi.
+5. Porte bloccate da STP: fumetto arancione sopra lo switch, con porta e altro capo. Linee gialle tutte dello stesso spessore, che partono dal lato piu' comodo verso l'altro switch (anche dal fumetto), non passano mai sotto uno switch né rientrano in quello di partenza. **Tutte le linee, di ogni colore, sono squadrate**: solo tratti orizzontali e verticali, angoli vivi.
 6. Le porte sono disegnate nell'ordine del frontale vero, non in quello SNMP.
 7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch solo i suoi. Con più di 250 apparati la mappa si apre con tutti i dispositivi chiusi, anche quelli della radice.
 8. Clic su una porta: popup con VLAN untagged e tagged. **Primo clic su uno switch**: solo selezione e dettagli. **Secondo clic sullo stesso switch**: si ingrandisce al centro con i nomi dentro le porte; un altro clic e tutto torna come prima.
@@ -28,7 +28,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 10. Non chiedere mai password o token. Incollare tabelle ARP o leggere SNMP dal firewall: accantonato per prudenza, non proporlo come attivo.
 11. **Programma autonomo, senza dati finti**: niente rete demo, pulsanti demo o nomi inventati in `sorgenti/`. Stanno solo in `prove/`.
 12. Riquadro **Cambi di porta** in alto a destra sulla mappa, riducibile: ogni porta di switch che si accende, si spegne o viene bloccata da STP.
-13. Ogni switch gestito si trascina da solo, con i suoi dispositivi. **Fra switch gestiti** ogni cavo e' a se', segue lo switch, cambia lato di attacco e non si sovrappone agli altri. **Switch non gestiti e dispositivi** restano sulla linea comune che si dirama.
+13. Ogni switch gestito si trascina da solo, con i suoi dispositivi. **Fra switch gestiti** ogni cavo, **grigio, giallo o blu**, e' a se', segue lo switch, cambia lato di attacco e non si sovrappone agli altri. **Switch non gestiti e dispositivi** restano sulla linea comune che si dirama.
 
 ## Pubblicare
 
@@ -53,11 +53,11 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 - Uno switch occupato puo' smettere di rispondere a meta' tabella: `walk` riprova con delle pause, `whole_ports` completa le colonne delle porte, `bridge_if` chiede da sola la porta che manca. Senza, sul frontale mancano porte e le aggregazioni compaiono col numero di bridge ("55") e non si aprono. Prova: `porte_mancanti`.
 - Gli apparati possono mandare valori anomali: usare `nums()` per i numeri e `quad()` per gli IP.
 - Cambi di porta (`portlog`, `port_change`): li rileva solo il monitoraggio; la scansione lascia lo stato vecchio alle porte cambiate e sveglia il monitoraggio, cosi' nessun cambio si perde o si ripete. Prova: `cambi_porte`.
-- Percorsi dei cavi (`findRoutes`): una griglia comune a cavi grigi, gialli e blu; un punto occupato si puo' solo incrociare ad angolo retto. Mentre si trascina si rifanno solo i cavi toccati. `offsets`: [x, y] dello switch, piu' [x, y] del ramo per le mappe vecchie. Prova: `connettori`.
+- Percorsi dei cavi (`findRoutes`): una griglia comune a cavi grigi, gialli e blu; un punto occupato si puo' solo incrociare ad angolo retto. Mentre si trascina si rifanno solo i cavi toccati. I percorsi si riusano finche' la disposizione non cambia, ma `l` va sempre ripreso dai dati nuovi, altrimenti i cavi blu spariscono (prova: `cavi_aggiornati`). `offsets`: [x, y] dello switch, piu' [x, y] del ramo per le mappe vecchie. Prova: `connettori`.
 - Sicurezza della pagina: chiave nel collegamento che diventa cookie, controllo di Host e dell'intestazione `X-MappaLAN`, nessun `innerHTML`.
 
 ## Stato (29 dicembre 2026)
 
-- Pubblicata la 3.25 (porte complete anche se lo switch si ferma a meta' lettura). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.26 (anche i cavi gialli e blu cambiano lato). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

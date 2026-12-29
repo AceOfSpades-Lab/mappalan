@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.25"
+VERSION = "3.26"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2783,7 +2783,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.25">MappaLAN</h1>
+ <h1 title="Versione 3.26">MappaLAN</h1>
  <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -2954,15 +2954,11 @@ function balloon(n){const all=blockedOf(n);if(!all.length)return null;const rows
 function tagsOf(n){return extra.filter(l=>l.a===n.id&&!blockedPort(n.id,l.ap)||l.b===n.id&&!blockedPort(n.id,l.bp)).map(l=>{const me=l.a===n.id,mp=me?l.ap:l.bp,o=N.get(me?l.b:l.a),op=me?l.bp:l.ap;
   const port=pname(n,mp)||"porta non nota",far=pname(o,op),st=blockedPort(n.id,mp)?"bloccata da STP":blockedPort(o.id,op)?"bloccata all'altro capo":l.second?"secondo cavo, rete separata":stpOf(n.id,mp)===5&&stpOf(o.id,op)===5?"attiva, da verificare":"";
   return{l,port,to:" → "+cut(title(o),32)+(far?" ("+far+")":""),st,mp}}).sort((x,y)=>cmp(x.port,y.port))}
-function rowY(p,l,id){const k=p.tags.findIndex(t=>t.l===l);if(k>=0)return p.cy+p.h/2+13+k*17;
- const i=l.a===id?l.ap:l.bp,j=p.b?p.b.rows.findIndex(q=>q.i===i||q.lag===i):-1;return j<0?p.cy:p.cy-p.h/2-p.b.h+10+(j+1)*16}
-/* cavi bloccati da Spanning Tree: linee gialle sotto agli switch, dalla porta bloccata allo switch dall'altra parte */
-function stpLines(){const out=[],from={},to={};for(const[id,p]of pos){const n=N.get(id);if(!p.b)continue;
+/* cavi bloccati da Spanning Tree: linee gialle, dalla porta bloccata allo switch dall'altra parte */
+function stpLines(){const out=[];for(const[id,p]of pos){const n=N.get(id);if(!p.b)continue;
   for(const q of p.b.rows){const e=portOf(n,q.i)?.peer;if(!e||!e.id||!pos.has(e.id)||echo(n,portOf(n,q.i)))continue;
-   out.push({a:id,b:e.id,i:q.i,e:e.port,port:q.port,far:pname(N.get(e.id),e.port),k:from[id]=(from[id]??-1)+1,j:to[e.id]=(to[e.id]??-1)+1})}}
- /* chi sale a destra parte dal bordo destro, cosi' non incrocia gli altri cavi dello stesso switch */
- const turn=l=>{const a=pos.get(l.a),b=pos.get(l.b);return b.cy-b.h/2>a.cy+a.h/2+30?1:b.x>a.x+a.w?2:0};
- for(const id in from){const own=out.filter(l=>l.a===id&&l.b!==id);own.sort((u,v)=>turn(u)-turn(v)||u.k-v.k).forEach((l,i)=>l.k=i)}return out}
+   out.push({a:id,b:e.id,i:q.i,e:e.port,port:q.port,far:pname(N.get(e.id),e.port)})}}
+ return out}
 const selfLoops=(n,b)=>b?b.rows.filter(q=>portOf(n,q.i)?.peer?.id===n.id&&!echo(n,portOf(n,q.i))).length:0;
 const tagH=p=>p.tags?.length?p.tags.length*17+8:0;
 /* ---- percorsi: fra due switch gestiti ogni cavo e' a se'; switch non gestiti e dispositivi restano sulla linea comune. Tutti i cavi stanno su una griglia comune: dove ne passa uno non ne passa
@@ -2986,13 +2982,13 @@ function crew(id,out=new Set){out.add(id);layout.vis(id).forEach(k=>{if(!isBox(N
 function findRoutes(){sortCables();
  const items=[];for(const id of pos.keys())if(cable(id)){const pr=parent.get(id);items.push({kind:"tree",key:"t"+id,a:pr.id,b:id,l:pr.l})}
  for(const l of stpLines())if(l.a!==l.b)items.push({kind:"stp",key:"s"+l.a+"|"+l.i,a:l.a,b:l.b,l});
- for(const l of extra)if(pos.has(l.a)&&pos.has(l.b))items.push({kind:"side",key:"e"+[l.a,l.ap,l.b,l.bp],a:l.a,b:l.b,l,ya:rowY(pos.get(l.a),l,l.a),yb:rowY(pos.get(l.b),l,l.b)});
- const key=JSON.stringify([!!dragging,[...pos].map(([k,p])=>[k,p.x|0,p.cy|0,p.w|0,p.h,p.up|0,tagH(p),badge(k),cable(k)]),items.map(e=>[e.key,e.a,e.b,e.ya|0,e.yb|0])]);if(key===routeKey)return routeMemo;
+ for(const l of extra)if(pos.has(l.a)&&pos.has(l.b))items.push({kind:"side",key:"e"+[l.a,l.ap,l.b,l.bp],a:l.a,b:l.b,l});
+ const key=JSON.stringify([!!dragging,[...pos].map(([k,p])=>[k,p.x|0,p.cy|0,p.w|0,p.h,p.up|0,tagH(p),badge(k),cable(k)]),items.map(e=>[e.key,e.a,e.b])]);if(key===routeKey){const l=new Map(items.map(e=>[e.key,e.l]));routeMemo.forEach(w=>w.l=l.get(w.key));return routeMemo} /* stessi percorsi, dati nuovi */
  if(!items.length){routeKey=key;return routeMemo=[]}
  const R=obstacles();let x0=1e9,x9=-1e9,y0=1e9,y9=-1e9;for(const[a,b,c,d]of R){x0=Math.min(x0,a);x9=Math.max(x9,c);y0=Math.min(y0,b);y9=Math.max(y9,d)}
  let G=8;const M=()=>8+Math.min(24,items.length);while(((x9-x0)/G+2*M())*((y9-y0)/G+2*M())>260000)G++;
  const c0=Math.floor(x0/G)-M(),r0=Math.floor(y0/G)-M(),W=Math.ceil(x9/G)+M()-c0+1,H=Math.ceil(y9/G)+M()-r0+1,size=W*H;
- const blk=new Uint8Array(size),near=new Uint8Array(size),rsv=new Uint8Array(size),X=c=>(c%W+c0)*G,Y=c=>((c/W|0)+r0)*G,cell=(i,j)=>(j-r0)*W+i-c0;
+ const blk=new Uint8Array(size),near=new Uint8Array(size),X=c=>(c%W+c0)*G,Y=c=>((c/W|0)+r0)*G,cell=(i,j)=>(j-r0)*W+i-c0;
  const paint=(A,a,b,c,d)=>{for(let j=Math.max(r0,Math.ceil(b/G));j<=Math.min(r0+H-1,Math.floor(d/G));j++)for(let i=Math.max(c0,Math.ceil(a/G));i<=Math.min(c0+W-1,Math.floor(c/G));i++)A[cell(i,j)]=1};
  for(const[a,b,c,d]of R){paint(blk,a-3,b-3,c+3,d+3);paint(near,a-12,b-12,c+12,d+12)}
  /* attacchi possibili sui quattro lati: decide il percorso, secondo dove sta l'altro switch */
@@ -3003,9 +2999,8 @@ function findRoutes(){sortCables();
    if(sides.includes("t"))add(i,Math.ceil((o.T-3)/G)-1,1,x,b&&x<o.x+b.w-3?o.T:o.t,c+(b?6:0));
    if(sides.includes("b")&&!(o.loop&&x<o.x+o.p.w*.55+26))add(i,Math.floor((o.B+3)/G)+1,1,x,o.b+tagH(o.p),c+(b?bias:0))}
   memo.set(k,out);return out};
- const row=(id,y)=>{const o=outer(id),j=Math.round(y/G),i=Math.ceil((o.x-5)/G)-1;return[{q:cell(i,j),d:0,x:o.x,y:j*G,c:0}]};
- for(const e of items){if(e.kind==="tree"){e.from=slots(e.a,"rtbl",40);e.to=slots(e.b,"ltbr",40)}else if(e.kind==="stp"){e.from=slots(e.a,"b",0);e.to=slots(e.b,"tb",0)}
-  else for(const[k,id,y]of[["from",e.a,e.ya],["to",e.b,e.yb]]){const o=outer(id);if(y>o.t&&y<o.b)e[k]=slots(id,"l",0);else{e[k]=row(id,y);rsv[e[k][0].q]=1}}
+ /* anche i gialli e i blu cambiano lato; i grigi lasciano il bordo sotto agli switch con porte bloccate */
+ for(const e of items){const w=e.kind==="tree"?40:0;e.from=slots(e.a,"rtbl",w);e.to=slots(e.b,"ltbr",w);
   const a=pos.get(e.a),b=pos.get(e.b);e.far=Math.abs(a.x+a.w/2-b.x-b.w/2)+Math.abs(a.cy-b.cy)+(e.kind==="tree"?0:e.kind==="stp"?1e6:2e6)}
  items.sort((a,b)=>a.far-b.far);
  /* occ: 1 = ci passa un tratto orizzontale, 2 = verticale, 4 = angolo o attacco (nessun altro puo' toccarlo) */
@@ -3020,7 +3015,7 @@ function findRoutes(){sortCables();
   while(hf.length){const top=hf[0],n=pop(),c=n>>1,d=n&1,g=cost[n];if(top>=best)break;if(top>g+est(c)+.01)continue;
    const s=goal.get(c);if(s&&s.d===d&&prev[n]!==-1&&g+s.c+(occ[c]?300:0)<best){best=g+s.c+(occ[c]?300:0);end=n}
    for(let k=0;k<4;k++){const a=k>>1;let w=g+G;if(a!==d){if(occ[c]){if(!soft)continue;w+=300}if(prev[n]===-1)continue;w+=BEND}
-    const m=c+step[k];if(m<0||m>=size||a===0&&(m/W|0)!==(c/W|0)||blk[m]||rsv[m]&&!goal.has(m))continue;
+    const m=c+step[k];if(m<0||m>=size||a===0&&(m/W|0)!==(c/W|0)||blk[m])continue;
     const u=occ[m];if(u){if(u&4||u&(1<<a)){if(!soft)continue;w+=300}else w+=CROSS}
     if(near[m])w+=2;relax(m*2+a,w,n)}}
   if(end<0)return null;const cells=[];let n=end;for(;n>=0;n=prev[n])cells.push(n>>1);cells.reverse();return{cells,s:start.get(cells[0]),t:goal.get(cells[cells.length-1])}};
@@ -3028,11 +3023,11 @@ function findRoutes(){sortCables();
  const tidy=P=>P.filter((q,k,A)=>!k||q[0]!==A[k-1][0]||q[1]!==A[k-1][1]).filter((q,k,A)=>!k||k===A.length-1||!(A[k-1][0]===q[0]&&q[0]===A[k+1][0]||A[k-1][1]===q[1]&&q[1]===A[k+1][1]));
  const made=(e,f,soft)=>({kind:e.kind,key:e.key,a:e.a,b:e.b,l:e.l,side:e.kind==="side",soft,G,cells:f.cells.map(c=>[X(c)/G,Y(c)/G]),s:f.s,t:f.t,pts:tidy([[f.s.x,f.s.y],...f.cells.map(c=>[X(c),Y(c)]),[f.t.x,f.t.y]])});
  /* nessun passaggio, per esempio con due switch uno sull'altro: un semplice gomito */
- const elbow=e=>{const a=outer(e.a),b=outer(e.b),ya=Math.round(e.ya??(a.t+a.b)/2),yb=Math.round(e.yb??(b.t+b.b)/2),right=b.x>a.r,xa=right?a.r:a.x,xb=b.x,xm=right?Math.round((xa+xb)/2):Math.min(xa,xb)-18;return{kind:e.kind,key:e.key,a:e.a,b:e.b,l:e.l,side:e.kind==="side",soft:true,cells:[],s:{x:xa,y:ya},t:{x:xb,y:yb},pts:[[xa,ya],[xm,ya],[xm,yb],[xb,yb]]}};
+ const elbow=e=>{const a=outer(e.a),b=outer(e.b),ya=Math.round((a.t+a.b)/2),yb=Math.round((b.t+b.b)/2),right=b.x>a.r,xa=right?a.r:a.x,xb=b.x,xm=right?Math.round((xa+xb)/2):Math.min(xa,xb)-18;return{kind:e.kind,key:e.key,a:e.a,b:e.b,l:e.l,side:e.kind==="side",soft:true,cells:[],s:{x:xa,y:ya},t:{x:xb,y:yb},pts:[[xa,ya],[xm,ya],[xm,yb],[xb,yb]]}};
  let done=[];
  if(dragging&&routeStep===G){ /* mentre si trascina si rifanno solo i cavi dello switch in movimento e quelli su cui passa */
   const go=crew(dragging),old=new Map(routeMemo.map(r=>[r.key,r])),todo=[];
-  for(const e of items){const r=old.get(e.key),cs=r&&!r.soft&&!go.has(e.a)&&!go.has(e.b)&&r.cells.map(([i,j])=>i>=c0&&i<c0+W&&j>=r0&&j<r0+H?cell(i,j):-1);if(cs&&cs.every(c=>c>=0&&!blk[c])){take(cs);done.push(r)}else todo.push(e)}
+  for(const e of items){const r=old.get(e.key),cs=r&&(r.l=e.l,!r.soft)&&!go.has(e.a)&&!go.has(e.b)&&r.cells.map(([i,j])=>i>=c0&&i<c0+W&&j>=r0&&j<r0+H?cell(i,j):-1);if(cs&&cs.every(c=>c>=0&&!blk[c])){take(cs);done.push(r)}else todo.push(e)}
   for(const e of todo){let f=search(e,false),soft=!f;f=f||search(e,true);if(f)take(f.cells);done.push(f?made(e,f,soft):elbow(e))}
  }else{const first=new Set;let best=1e9;
   for(let round=0;round<5&&best;round++){occ=new Uint8Array(size);const out=[],bad=[];
@@ -3054,7 +3049,7 @@ const hot=(id,i)=>isBox(N.get(id))&&i!=null?{"data-port":id+"|"+i,style:"cursor:
 function drawStp(g,labels){const put=[],M=(x,y,t,id,i)=>{const w=t.length*6.6+4;while(put.some(q=>Math.abs(q.y-y)<11&&x<q.x+q.w&&q.x<x+w))y+=12;put.push({x,y,w});labels.append(sv("text",{x,y,...hot(id,i),"font-size":11,"font-weight":600,fill:"var(--stp)",stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","data-stp-label":1},t))};
  const at={fill:"none",stroke:"var(--block)","stroke-width":2.6,"data-stp":1},loops={};
  for(const l of stpLines())if(l.a===l.b){const a=pos.get(l.a),ya=a.cy+a.h/2,i=loops[l.a]=(loops[l.a]??-1)+1,x=a.x+22+i*9,w=a.w*.5-i*18,d=16+i*13;g.append(sv("path",{...at,"data-self":1,d:`M${x} ${ya-2}v${d+2}h${w}v${-(d+2)}`}));M(x+w+6,ya+d+2,l.port+" ↔ "+(l.far||"?"),l.a,l.i)}
- for(const q of findRoutes()){if(q.kind!=="stp")continue;g.append(sv("path",{...at,d:squarePath(q.pts),"data-from":q.l.a,"data-to":q.l.b,"data-cable":q.key}));M(q.s.x+5,q.s.y+12,q.l.port,q.l.a,q.l.i);if(q.l.far)M(q.t.x+5,q.t.y<pos.get(q.b).cy?q.t.y-4:q.t.y+12,q.l.far,q.l.b,q.l.e)}
+ for(const q of findRoutes())if(q.kind==="stp")g.append(sv("path",{...at,d:squarePath(q.pts),"data-from":q.l.a,"data-to":q.l.b,"data-cable":q.key}));
  return put}
 function size(n){
  if(isBox(n)){const q=plate(n),b=balloon(n);const tags=tagsOf(n),tx=tags.map(t=>tw(t.port+t.to+(t.st?" · "+t.st:""),1)*.93+20);return{w:Math.max(q.w,b?b.w:0,...tx),h:q.h,up:b?b.h+1:0,b,tags,dn:(tags.length?tags.length*17+8:0)+(b?Math.max(24+b.rows.length*6,selfLoops(n,b)*13+16):0)}}
@@ -3120,6 +3115,10 @@ function draw(){
   L.append(nodeG(id,p,hs.has(id)))}
  /* un cavo per ogni switch gestito, con la porta scritta vicino a ciascun capo */
  const halo={stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","font-size":11},write=(P,t,at,far)=>{const q=t&&lab.place(P,t,far);if(q)W.append(sv("text",{x:q[0],y:q[1],...halo,...at},t))};
+ /* gialli e blu: la porta vicino a ciascun capo, dovunque sia attaccato */
+ const ends=(w,A,ai,B,bi,at,k)=>{for(const[P,t,id,i]of[[w.pts,A,w.a,ai],[[...w.pts].reverse(),B,w.b,bi]]){const q=t&&lab.place(P,t,.6);if(q)YL.append(sv("text",{x:q[0],y:q[1],...halo,"font-weight":600,...at,...hot(id,i),[k]:1},t))}};
+ for(const w of ways){const l=w.l;if(w.kind==="stp")ends(w,l.port,l.i,l.far,l.e,{fill:"var(--stp)"},"data-stp-label");
+  else if(w.side)ends(w,pname(N.get(l.a),l.ap),l.ap,pname(N.get(l.b),l.bp),l.bp,{fill:l.second?"var(--accent)":"var(--warn)"},"data-side-label")}
  const tree=ways.filter(w=>w.kind==="tree").map(w=>({w,A:pname(N.get(w.a),parent.get(w.b).pp),B:pname(N.get(w.b),parent.get(w.b).cp),R:[...w.pts].reverse()}));
  for(const{w,A,B}of tree){const s=wireStyle(w.l,st(w.b)==="down",w.a),e=sv("path",{d:squarePath(w.pts),fill:"none",stroke:s.c,"stroke-width":s.w,"stroke-dasharray":w.l.approx?"3 4":null,"data-cable":w.key,"data-from":w.a,"data-to":w.b});
   e.append(sv("title",{},title(N.get(w.a))+(A?" ("+A+")":"")+" ↔ "+title(N.get(w.b))+(B?" ("+B+")":"")));C.append(e);w.s2=s}

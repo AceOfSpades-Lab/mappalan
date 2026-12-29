@@ -10,8 +10,8 @@
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $version = '3.25'
-    $appHash = '371df08c45783e1625f102c971d40423b79c8c172fb083b57a57e2592aca2ad0'
+    $version = '3.26'
+    $appHash = '224582078e3bd8f0089efa057a165df706c3398f67b8d4c263c9e1fbd4c1d03b'
     $pyVer = '3.14.10'
     $pyHash = '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
     $pyUrl = "https://www.python.org/ftp/python/$pyVer/python-$pyVer-embed-amd64.zip"
