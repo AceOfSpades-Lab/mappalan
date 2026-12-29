@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.23"
+VERSION = "3.24"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2719,7 +2719,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.23">MappaLAN</h1>
+ <h1 title="Versione 3.24">MappaLAN</h1>
  <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>

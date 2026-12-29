@@ -57,6 +57,6 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Stato (29 dicembre 2026)
 
-- Pubblicata la 3.23 (un solo profilo cliente per PC, salvato da solo). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.24 (un solo profilo cliente per PC, salvato da solo; `MAPPALAN_TEMP` vale per un solo avvio). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

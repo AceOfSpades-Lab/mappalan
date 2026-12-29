@@ -2,7 +2,7 @@
 #   irm https://raw.githubusercontent.com/AceOfSpades-Lab/mappalan/main/avvia.ps1 | iex
 #
 # Opzioni, da impostare prima del comando:
-#   $env:MAPPALAN_TEMP = 1        alla chiusura cancella programma, mappe e community dal PC
+#   $env:MAPPALAN_TEMP = 1        solo per il prossimo avvio: alla chiusura cancella programma, mappe e community dal PC
 #   $env:MAPPALAN_REF  = 'v3.6'   usa un'altra versione (senza controllo dell'impronta)
 #
 # Non installa nulla e non richiede diritti di amministratore.
@@ -10,14 +10,15 @@
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $version = '3.23'
-    $appHash = '4d1bb099eb77d3bab49476921898039491666a74a341e032d0cc28e8d0948ed2'
+    $version = '3.24'
+    $appHash = '6e9919a03044f2a564ca574c0c4569ef0df8e177a0ca04ccdf15ad10f8f5ca5d'
     $pyVer = '3.14.10'
     $pyHash = '90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159'
     $pyUrl = "https://www.python.org/ftp/python/$pyVer/python-$pyVer-embed-amd64.zip"
     $ref = if ($env:MAPPALAN_REF) { $env:MAPPALAN_REF } else { "v$version" }
     $check = -not $env:MAPPALAN_REF
     $temp = [bool]$env:MAPPALAN_TEMP
+    if ($temp) { Remove-Item Env:MAPPALAN_TEMP }  # vale per un solo avvio: dimenticata nella finestra, farebbe perdere il lavoro
     $dir = $null
     try {
         if ($env:OS -ne 'Windows_NT' -or -not [Environment]::Is64BitOperatingSystem) { throw 'Serve Windows a 64 bit.' }
@@ -80,7 +81,7 @@
         if (Test-Path -LiteralPath $old) { Remove-Item -Recurse -Force -LiteralPath $old -ErrorAction SilentlyContinue }
 
         # 3. Avvio
-        if ($temp) { Write-Host 'Modalita'' temporanea: alla chiusura cancello tutto. Chiudi con Ctrl+C, non con la X.' -ForegroundColor Yellow }
+        if ($temp) { Write-Host 'Modalita'' temporanea, solo per questo avvio: alla chiusura cancello tutto, anche il profilo. Chiudi con Ctrl+C, non con la X.' -ForegroundColor Yellow }
         else { Write-Host "Mappe e impostazioni in $dir. Per chiudere premi Ctrl+C." }
         $ErrorActionPreference = 'Continue'
         & $exe $app --dati (Join-Path $dir 'mappalan_dati.json')

@@ -14,7 +14,7 @@ irm https://raw.githubusercontent.com/AceOfSpades-Lab/mappalan/main/avvia.ps1 | 
 
 Al primo avvio scarica Python da python.org (circa 12 MB). Di programma e Python controlla l'impronta SHA-256 prima di usarli. Non installa nulla: programma, mappe e impostazioni stanno in `%LOCALAPPDATA%\MappaLAN`.
 
-Per non lasciare nulla sul PC, chiudendo poi con Ctrl+C:
+Per non lasciare nulla sul PC, nemmeno il profilo, chiudendo poi con Ctrl+C (vale solo per quell'avvio):
 
 ```powershell
 $env:MAPPALAN_TEMP = 1; irm https://raw.githubusercontent.com/AceOfSpades-Lab/mappalan/main/avvia.ps1 | iex
