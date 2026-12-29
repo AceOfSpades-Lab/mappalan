@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.21"
+VERSION = "3.22"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2422,7 +2422,8 @@ class App:
                 if d.get("reset"):
                     self.offsets = {}
                 elif i in self.nodes:
-                    self.offsets[i] = [round(float(d["dx"])), round(float(d["dy"]))]
+                    old = self.offsets.get(i, [0, 0])        # due soli numeri: mappa vecchia, spostano tutto il ramo
+                    self.offsets[i] = [round(float(d["dx"])), round(float(d["dy"]))] + list(old[-2:])
                 self.bump()
             self.save()
         elif i not in self.nodes:
@@ -2636,7 +2637,7 @@ button{background:var(--surface);border:1px solid var(--line);border-radius:5px;
 button:hover{border-color:var(--wire)}
 button.main{background:var(--accent);border-color:var(--accent);color:var(--surface);font-weight:600}
 button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
-:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}#map [data-id]:focus:not(:focus-visible){outline:none}
 input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:5px;padding:6px 9px;width:100%}
 input[type=checkbox]{width:auto;margin:0 7px 0 0}
 [hidden]{display:none!important}
@@ -2718,7 +2719,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.21">MappaLAN</h1>
+ <h1 title="Versione 3.22">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -2899,57 +2900,98 @@ function stpLines(){const out=[],from={},to={};for(const[id,p]of pos){const n=N.
  const turn=l=>{const a=pos.get(l.a),b=pos.get(l.b);return b.cy-b.h/2>a.cy+a.h/2+30?1:b.x>a.x+a.w?2:0};
  for(const id in from){const own=out.filter(l=>l.a===id&&l.b!==id);own.sort((u,v)=>turn(u)-turn(v)||u.k-v.k).forEach((l,i)=>l.k=i)}return out}
 const selfLoops=(n,b)=>b?b.rows.filter(q=>portOf(n,q.i)?.peer?.id===n.id&&!echo(n,portOf(n,q.i))).length:0;
-/* ---- percorso dei cavi bloccati: solo nei corridoi liberi, mai dietro a uno switch, a un fumetto o a un gruppo di host ---- */
 const tagH=p=>p.tags?.length?p.tags.length*17+8:0;
-const CLEAR=6;let routeKey="",routeMemo=[];
-function obstacles(){const R=[];for(const[id,p]of pos){const n=N.get(id);if(isBox(n)||n.type!=="host"||(kids.get(id)||[]).length)R.push([p.x-2,p.cy-p.h/2-(p.up||0),p.x+p.w+(isBox(n)?10:20),p.cy+p.h/2+(selfLoops(n,p.b)?p.dn-4:tagH(p))])}
- for(const[id,l]of kids){let run=null;for(const k of l){const p=pos.get(k),n=N.get(k),leaf=p&&!isBox(n)&&n.type==="host"&&!(kids.get(k)||[]).length;
-   if(!leaf){run=null;continue}const t=p.cy-p.h/2,b=p.cy+p.h/2;if(run&&Math.abs(run[0]-(p.x-4))<2&&t-run[3]<14&&t>=run[1]){run[2]=Math.max(run[2],p.x+p.w+8);run[3]=b}else R.push(run=[p.x-4,t,p.x+p.w+8,b])}}
+/* ---- percorsi: fra due switch gestiti ogni cavo e' a se'; switch non gestiti e dispositivi restano sulla linea comune. Tutti i cavi stanno su una griglia comune: dove ne passa uno non ne passa
+   un altro, si possono solo incrociare ad angolo retto. Mai dietro a uno switch, a un fumetto o a un gruppo di host. ---- */
+let routeKey="",routeMemo=[],routeStep=0;
+let cabled=new Set;const cable=id=>cabled.has(id);       /* true: cavo proprio; false: linea comune che si dirama */
+function sortCables(){cabled=new Set;const box=[...pos.keys()].filter(k=>isBox(N.get(k))).map(outer);
+ for(const id of pos.keys()){const pr=parent.get(id),q=pr&&pos.get(pr.id);if(!q||!isBox(N.get(id)))continue;if(isBox(N.get(pr.id))){cabled.add(id);continue}
+  /* sotto a uno switch non gestito: linea comune, finche' spostandolo non finirebbe dietro a qualcosa */
+  const p=pos.get(id),rx=q.x+q.w+RAIL,a=Math.min(q.cy,p.cy),b=Math.max(q.cy,p.cy);
+  if(p.x<rx+20||box.some(o=>o.p!==p&&(rx>o.x-6&&rx<o.r+6&&b>o.T-6&&a<o.B+6||p.x>o.x-6&&rx<o.r+6&&p.cy>o.T-6&&p.cy<o.B+6)))cabled.add(id)}}
+/* ingombro di uno switch con fumetto e scritte sotto */
+function outer(id){const p=pos.get(id),n=N.get(id),h=isBox(n)?p.h/2:12,loop=isBox(n)&&selfLoops(n,p.b);return{p,loop,x:p.x,r:p.x+p.w,t:p.cy-h,b:p.cy+h,T:p.cy-h-(p.up||0),B:p.cy+h+(loop?p.dn-4:tagH(p))}}
+const badge=id=>(kids.get(id)||[]).some(layout.host);
+function obstacles(){const R=[];for(const[id,p]of pos){const n=N.get(id),pr=parent.get(id),q=pr&&pos.get(pr.id),o=outer(id),big=isBox(n);
+  R.push([o.x-2,o.T,o.r+(big?2:(kids.get(id)||[]).length?22:8),o.B,id]);if(big&&badge(id))R.push([o.r-14,p.cy-8,o.r+14,p.cy+8,id]);
+  if(q&&!cable(id)){const rx=q.x+q.w+RAIL;R.push([Math.min(rx,p.x)-2,p.cy-13,Math.max(rx,p.x)+2,p.cy+(big?2:12),id,big],[q.x+q.w,Math.min(q.cy,p.cy)-2,rx+2,Math.max(q.cy,p.cy)+2,id,big])}}
  return R}
-function findRoutes(){const lines=stpLines().filter(l=>l.a!==l.b),side=extra.filter(l=>pos.has(l.a)&&pos.has(l.b)).map(l=>{const a=pos.get(l.a),b=pos.get(l.b);return{l,a,b,ya:rowY(a,l,l.a),yb:rowY(b,l,l.b)}}),key=JSON.stringify([[...pos].map(([k,p])=>[k,p.x|0,p.cy|0,p.w|0,p.h,p.up|0,tagH(p)]),lines,side.map(e=>[e.l.a,e.l.ap,e.l.b,e.l.bp,e.ya|0,e.yb|0])]);if(key===routeKey)return routeMemo;
- const R=obstacles(),plan=lines.map(l=>{const a=pos.get(l.a),b=pos.get(l.b),n=a.b.rows.length,step=n>1?Math.min(58,(a.w-40)/n):0,x1=Math.round(a.x+a.w*(step?.12:.5)+l.k*Math.max(step,12)),x2=Math.round(b.x+Math.max(14,Math.min(b.w-16,b.w*.62-l.j*24))),ya=a.cy+a.h/2+tagH(a),zb=b.cy+b.h/2+tagH(b),j=8*(l.j%2);
-   return{l,x1,x2,ya,s:[x1,Math.round(ya+13+l.k%3*7)],goals:[[x2,Math.round(b.cy-b.h/2-(b.up||0)-11-j),b.cy-b.h/2-(b.up||0)],[x2,Math.round(zb+11+j),zb]]}});
- /* secondi percorsi: escono ed entrano dal bordo sinistro, all'altezza della loro riga */
- for(const e of side){const r=Math.round,lane=(p,y)=>r(p.x-2-[15,23,7][Math.max(0,r((y-p.cy-p.h/2-13)/17))%3]);plan.push({l:e.l,side:e,s:[lane(e.a,e.ya),r(e.ya)],goals:[[lane(e.b,e.yb),r(e.yb)]]})}
- if(!plan.length){routeKey=key;return routeMemo=[]}
- const X=new Set,Y=new Set;let x0=1e9,x9=-1e9,y0=1e9,y9=-1e9;
- for(const[a,b,c,d]of R){for(const o of[7,15,23]){X.add(Math.round(a-o));X.add(Math.round(c+o));Y.add(Math.round(b-o));Y.add(Math.round(d+o))}x0=Math.min(x0,a);x9=Math.max(x9,c);y0=Math.min(y0,b);y9=Math.max(y9,d)}
- for(const p of plan){X.add(p.s[0]);Y.add(p.s[1]);p.goals.forEach(g=>{X.add(g[0]);Y.add(g[1])})}
- const xs=[...X].sort((a,b)=>a-b),ys=[...Y].sort((a,b)=>a-b),W=xs.length,H=ys.length,ix=new Map(xs.map((v,i)=>[v,i])),iy=new Map(ys.map((v,i)=>[v,i]));
- /* tratti vietati: h = da (i,j) a (i+1,j), v = da (i,j) a (i,j+1) */
- const h=new Uint8Array(W*H),v=new Uint8Array(W*H),low=(A,t)=>{let a=0,b=A.length;while(a<b){const m=a+b>>1;A[m]<=t?a=m+1:b=m}return a};
- for(const[a,b,c,d]of R){const xa=a-CLEAR,ya=b-CLEAR,xb=c+CLEAR,yb=d+CLEAR,i0=low(xs,xa),i1=low(xs,xb-.01),j0=low(ys,ya),j1=low(ys,yb-.01);
-  for(let j=j0;j<j1;j++)for(let i=Math.max(0,i0-1);i<i1;i++)h[j*W+i]=1;for(let j=Math.max(0,j0-1);j<j1;j++)for(let i=i0;i<i1;i++)v[j*W+i]=1}
- /* vicino ai bordi si passa solo se serve */
- const nh=new Uint8Array(W*H),nv=new Uint8Array(W*H);for(const[a,b,c,d]of R){const i0=low(xs,a-13),i1=low(xs,c+12.99),j0=low(ys,b-13),j1=low(ys,d+12.99);for(let j=j0;j<j1;j++)for(let i=Math.max(0,i0-1);i<i1;i++)nh[j*W+i]=1;for(let j=Math.max(0,j0-1);j<j1;j++)for(let i=i0;i<i1;i++)nv[j*W+i]=1}
- const uh=new Uint8Array(W*H),uv=new Uint8Array(W*H),dist=new Float64Array(W*H*2),from=new Int32Array(W*H*2);
- const search=p=>{const dv=p.side?0:1;dist.fill(Infinity);from.fill(-1);const heap=[],push=(c,n)=>{let i=heap.length;heap.push([c,n]);while(i){const q=i-1>>1;if(heap[q][0]<=heap[i][0])break;[heap[q],heap[i]]=[heap[i],heap[q]];i=q}},pop=()=>{const t=heap[0],e=heap.pop();if(heap.length){heap[0]=e;let i=0;for(;;){let m=i,a=2*i+1;if(a<heap.length&&heap[a][0]<heap[m][0])m=a;if(a+1<heap.length&&heap[a+1][0]<heap[m][0])m=a+1;if(m===i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return t};
-  const at=(x,y)=>iy.get(y)*W+ix.get(x),st=at(...p.s)*2+dv,goal=new Map(p.goals.map(g=>[at(g[0],g[1]),g]));dist[st]=0;push(0,st);
-  while(heap.length){const[c,n]=pop();if(c>dist[n])continue;const cell=n>>1,dir=n&1,i=cell%W,j=cell/W|0;
-   if(goal.has(cell)&&dir===dv){const path=[];for(let q=n;q>=0;q=from[q])path.push(q>>1);return{cells:path.reverse(),g:goal.get(cell)}}
-   const go=(cell2,d2,len,used,cross,near)=>{const m=cell2*2+d2,k=c+len*((used?4:1)+(near?.6:0))+(used?40:0)+cross*12+(d2!==dir?45:0);if(k<dist[m]){dist[m]=k;from[m]=n;push(k,m)}};
-   if(goal.has(cell)&&dir!==dv){const m=cell*2+dv;if(c+45<dist[m]){dist[m]=c+45;from[m]=n;push(c+45,m)}}
-   if(i+1<W&&!h[cell])go(cell+1,0,xs[i+1]-xs[i],uh[cell],uv[cell],nh[cell]);if(i&&!h[cell-1])go(cell-1,0,xs[i]-xs[i-1],uh[cell-1],uv[cell],nh[cell-1]);
-   if(j+1<H&&!v[cell])go(cell+W,1,ys[j+1]-ys[j],uv[cell],uh[cell],nv[cell]);if(j&&!v[cell-W])go(cell-W,1,ys[j]-ys[j-1],uv[cell-W],uh[cell],nv[cell-W])}
-  return null};
+/* chi si muove insieme a uno switch: i suoi dispositivi e gli switch non gestiti, non gli altri switch gestiti */
+function crew(id,out=new Set){out.add(id);layout.vis(id).forEach(k=>{if(!isBox(N.get(k)))crew(k,out)});return out}
+function findRoutes(){sortCables();
+ const items=[];for(const id of pos.keys())if(cable(id)){const pr=parent.get(id);items.push({kind:"tree",key:"t"+id,a:pr.id,b:id,l:pr.l})}
+ for(const l of stpLines())if(l.a!==l.b)items.push({kind:"stp",key:"s"+l.a+"|"+l.i,a:l.a,b:l.b,l});
+ for(const l of extra)if(pos.has(l.a)&&pos.has(l.b))items.push({kind:"side",key:"e"+[l.a,l.ap,l.b,l.bp],a:l.a,b:l.b,l,ya:rowY(pos.get(l.a),l,l.a),yb:rowY(pos.get(l.b),l,l.b)});
+ const key=JSON.stringify([!!dragging,[...pos].map(([k,p])=>[k,p.x|0,p.cy|0,p.w|0,p.h,p.up|0,tagH(p),badge(k),cable(k)]),items.map(e=>[e.key,e.a,e.b,e.ya|0,e.yb|0])]);if(key===routeKey)return routeMemo;
+ if(!items.length){routeKey=key;return routeMemo=[]}
+ const R=obstacles();let x0=1e9,x9=-1e9,y0=1e9,y9=-1e9;for(const[a,b,c,d]of R){x0=Math.min(x0,a);x9=Math.max(x9,c);y0=Math.min(y0,b);y9=Math.max(y9,d)}
+ let G=8;const M=()=>8+Math.min(24,items.length);while(((x9-x0)/G+2*M())*((y9-y0)/G+2*M())>260000)G++;
+ const c0=Math.floor(x0/G)-M(),r0=Math.floor(y0/G)-M(),W=Math.ceil(x9/G)+M()-c0+1,H=Math.ceil(y9/G)+M()-r0+1,size=W*H;
+ const blk=new Uint8Array(size),near=new Uint8Array(size),rsv=new Uint8Array(size),X=c=>(c%W+c0)*G,Y=c=>((c/W|0)+r0)*G,cell=(i,j)=>(j-r0)*W+i-c0;
+ const paint=(A,a,b,c,d)=>{for(let j=Math.max(r0,Math.ceil(b/G));j<=Math.min(r0+H-1,Math.floor(d/G));j++)for(let i=Math.max(c0,Math.ceil(a/G));i<=Math.min(c0+W-1,Math.floor(c/G));i++)A[cell(i,j)]=1};
+ for(const[a,b,c,d]of R){paint(blk,a-3,b-3,c+3,d+3);paint(near,a-12,b-12,c+12,d+12)}
+ /* attacchi possibili sui quattro lati: decide il percorso, secondo dove sta l'altro switch */
+ const memo=new Map,slots=(id,sides,bias)=>{const k=id+sides+bias;if(memo.has(k))return memo.get(k);const o=outer(id),out=[],add=(i,j,d,x,y,c)=>{const q=cell(i,j);if(!blk[q])out.push({q,d,x,y,c})},mid=(o.x+o.r)/2,cy=(o.t+o.b)/2,b=o.p.b;
+  const e=o.b-o.t<30?3:7;
+  for(let j=Math.ceil((o.t+e)/G);j*G<=o.b-e;j++){const c=Math.abs(j*G-cy)*.3;if(sides.includes("r"))add(Math.floor((o.r+5)/G)+1,j,0,o.r,j*G,c);if(sides.includes("l"))add(Math.ceil((o.x-5)/G)-1,j,0,o.x,j*G,c)}
+  for(let i=Math.ceil((o.x+10)/G);i*G<=o.r-10;i++){const x=i*G,c=Math.abs(x-mid)*.15;
+   if(sides.includes("t"))add(i,Math.ceil((o.T-3)/G)-1,1,x,b&&x<o.x+b.w-3?o.T:o.t,c+(b?6:0));
+   if(sides.includes("b")&&!(o.loop&&x<o.x+o.p.w*.55+26))add(i,Math.floor((o.B+3)/G)+1,1,x,o.b+tagH(o.p),c+(b?bias:0))}
+  memo.set(k,out);return out};
+ const row=(id,y)=>{const o=outer(id),j=Math.round(y/G),i=Math.ceil((o.x-5)/G)-1;return[{q:cell(i,j),d:0,x:o.x,y:j*G,c:0}]};
+ for(const e of items){if(e.kind==="tree"){e.from=slots(e.a,"rtbl",40);e.to=slots(e.b,"ltbr",40)}else if(e.kind==="stp"){e.from=slots(e.a,"b",0);e.to=slots(e.b,"tb",0)}
+  else for(const[k,id,y]of[["from",e.a,e.ya],["to",e.b,e.yb]]){const o=outer(id);if(y>o.t&&y<o.b)e[k]=slots(id,"l",0);else{e[k]=row(id,y);rsv[e[k][0].q]=1}}
+  const a=pos.get(e.a),b=pos.get(e.b);e.far=Math.abs(a.x+a.w/2-b.x-b.w/2)+Math.abs(a.cy-b.cy)+(e.kind==="tree"?0:e.kind==="stp"?1e6:2e6)}
+ items.sort((a,b)=>a.far-b.far);
+ /* occ: 1 = ci passa un tratto orizzontale, 2 = verticale, 4 = angolo o attacco (nessun altro puo' toccarlo) */
+ let occ=new Uint8Array(size);const cost=new Float32Array(size*2),mark=new Int32Array(size*2),prev=new Int32Array(size*2);let turnNo=0;const BEND=34,CROSS=16,step=[1,-1,W,-W];
+ const search=(e,soft)=>{turnNo++;const goal=new Map(e.to.filter(s=>soft||!occ[s.q]).map(s=>[s.q,s]));if(!goal.size)return null;const o=outer(e.b),bx0=o.x-G*2,bx1=o.r+G*2,by0=o.T-G*2,by1=o.B+G*2;
+  const est=c=>{const x=X(c),y=Y(c);return(x<bx0?bx0-x:x>bx1?x-bx1:0)+(y<by0?by0-y:y>by1?y-by1:0)};
+  const hf=[],hn=[],push=(f,n)=>{let i=hf.length;hf.push(f);hn.push(n);while(i){const q=i-1>>1;if(hf[q]<=f)break;hf[i]=hf[q];hn[i]=hn[q];i=q}hf[i]=f;hn[i]=n},
+   pop=()=>{const n=hn[0],f=hf.pop(),m=hn.pop(),L=hf.length;if(L){let i=0;for(;;){let k=2*i+1;if(k>=L)break;if(k+1<L&&hf[k+1]<hf[k])k++;if(hf[k]>=f)break;hf[i]=hf[k];hn[i]=hn[k];i=k}hf[i]=f;hn[i]=m}return n};
+  const relax=(n,g,p)=>{if(mark[n]!==turnNo||g<cost[n]-.001){mark[n]=turnNo;cost[n]=g;prev[n]=p;push(g+est(n>>1),n)}};
+  const start=new Map;for(const s of e.from)if(soft||!occ[s.q]){start.set(s.q,s);relax(s.q*2+s.d,s.c+(occ[s.q]?300:0),-1)}
+  let best=Infinity,end=-1;
+  while(hf.length){const top=hf[0],n=pop(),c=n>>1,d=n&1,g=cost[n];if(top>=best)break;if(top>g+est(c)+.01)continue;
+   const s=goal.get(c);if(s&&s.d===d&&prev[n]!==-1&&g+s.c+(occ[c]?300:0)<best){best=g+s.c+(occ[c]?300:0);end=n}
+   for(let k=0;k<4;k++){const a=k>>1;let w=g+G;if(a!==d){if(occ[c]){if(!soft)continue;w+=300}if(prev[n]===-1)continue;w+=BEND}
+    const m=c+step[k];if(m<0||m>=size||a===0&&(m/W|0)!==(c/W|0)||blk[m]||rsv[m]&&!goal.has(m))continue;
+    const u=occ[m];if(u){if(u&4||u&(1<<a)){if(!soft)continue;w+=300}else w+=CROSS}
+    if(near[m])w+=2;relax(m*2+a,w,n)}}
+  if(end<0)return null;const cells=[];let n=end;for(;n>=0;n=prev[n])cells.push(n>>1);cells.reverse();return{cells,s:start.get(cells[0]),t:goal.get(cells[cells.length-1])}};
+ const take=cs=>cs.forEach((c,k)=>{const a=cs[k-1],b=cs[k+1];occ[c]|=a===undefined||b===undefined||b-c!==c-a?4:Math.abs(b-c)===1?1:2});
  const tidy=P=>P.filter((q,k,A)=>!k||q[0]!==A[k-1][0]||q[1]!==A[k-1][1]).filter((q,k,A)=>!k||k===A.length-1||!(A[k-1][0]===q[0]&&q[0]===A[k+1][0]||A[k-1][1]===q[1]&&q[1]===A[k+1][1]));
- const trace=p=>{const f=search(p);if(!f)return{p};
-  for(let k=1;k<f.cells.length;k++){const a=Math.min(f.cells[k-1],f.cells[k]),b=Math.max(f.cells[k-1],f.cells[k]);if(b-a===1)uh[a]=1;else if(b-a===W)uv[a]=1}
-  return{p,g:f.g,mid:f.cells.map(c=>[xs[c%W],ys[c/W|0]])}};
- routeMemo=plan.filter(p=>!p.side).map(p=>({p,far:Math.abs(p.x1-p.x2)+Math.abs(p.ya-p.goals[0][1])})).sort((a,b)=>a.far-b.far).map(({p})=>{const{g,mid}=trace(p);
-  return mid?{l:p.l,x1:p.x1,ya:p.ya,end:g,pts:tidy([[p.x1,p.ya-2],...mid,[g[0],g[2]+(g[1]<g[2]?2:-2)]])}:{l:p.l,x1:p.x1,ya:p.ya,pts:null}});
- /* i secondi percorsi evitano anche di sovrapporsi ai cavi dell'albero */
- if(side.length)for(const[id,p]of pos){const pr=parent.get(id),q=pr&&pos.get(pr.id);if(!q)continue;const x1=q.x+q.w,rx=x1+RAIL,near=(A,v)=>A.map((t,k)=>Math.abs(t-v)<6?k:-1).filter(k=>k>=0),span=(row,a,b)=>{for(let i=0;i+1<W;i++)if(xs[i+1]>a&&xs[i]<b)uh[row*W+i]=1};
-  near(ys,q.cy).forEach(r=>span(r,x1,rx));near(ys,p.cy).forEach(r=>span(r,rx,p.x));const a=Math.min(q.cy,p.cy),b=Math.max(q.cy,p.cy);for(const i of near(xs,rx))for(let k=0;k+1<H;k++)if(ys[k+1]>a&&ys[k]<b)uv[k*W+i]=1}
- routeMemo.push(...plan.filter(p=>p.side).map(p=>{const{mid}=trace(p),e=p.side;return{l:p.l,side:true,pts:mid?tidy([[e.a.x,p.s[1]],...mid,[e.b.x,p.goals[0][1]]]):null}}));
- routeKey=key;return routeMemo}
+ const made=(e,f,soft)=>({kind:e.kind,key:e.key,a:e.a,b:e.b,l:e.l,side:e.kind==="side",soft,G,cells:f.cells.map(c=>[X(c)/G,Y(c)/G]),s:f.s,t:f.t,pts:tidy([[f.s.x,f.s.y],...f.cells.map(c=>[X(c),Y(c)]),[f.t.x,f.t.y]])});
+ /* nessun passaggio, per esempio con due switch uno sull'altro: un semplice gomito */
+ const elbow=e=>{const a=outer(e.a),b=outer(e.b),ya=Math.round(e.ya??(a.t+a.b)/2),yb=Math.round(e.yb??(b.t+b.b)/2),right=b.x>a.r,xa=right?a.r:a.x,xb=b.x,xm=right?Math.round((xa+xb)/2):Math.min(xa,xb)-18;return{kind:e.kind,key:e.key,a:e.a,b:e.b,l:e.l,side:e.kind==="side",soft:true,cells:[],s:{x:xa,y:ya},t:{x:xb,y:yb},pts:[[xa,ya],[xm,ya],[xm,yb],[xb,yb]]}};
+ let done=[];
+ if(dragging&&routeStep===G){ /* mentre si trascina si rifanno solo i cavi dello switch in movimento e quelli su cui passa */
+  const go=crew(dragging),old=new Map(routeMemo.map(r=>[r.key,r])),todo=[];
+  for(const e of items){const r=old.get(e.key),cs=r&&!r.soft&&!go.has(e.a)&&!go.has(e.b)&&r.cells.map(([i,j])=>i>=c0&&i<c0+W&&j>=r0&&j<r0+H?cell(i,j):-1);if(cs&&cs.every(c=>c>=0&&!blk[c])){take(cs);done.push(r)}else todo.push(e)}
+  for(const e of todo){let f=search(e,false),soft=!f;f=f||search(e,true);if(f)take(f.cells);done.push(f?made(e,f,soft):elbow(e))}
+ }else{const first=new Set;let best=1e9;
+  for(let round=0;round<5&&best;round++){occ=new Uint8Array(size);const out=[],bad=[];
+   for(const e of[...items].sort((a,b)=>first.has(b.key)-first.has(a.key))){const f=search(e,false);if(f){take(f.cells);out.push(made(e,f,false))}else bad.push(e)}
+   if(bad.length<best){best=bad.length;for(const e of bad){const f=search(e,true);if(f)take(f.cells);out.push(f?made(e,f,true):elbow(e))}done=out}
+   bad.forEach(e=>first.add(e.key))}}
+ routeStep=G;routeKey=key;return routeMemo=done}
+/* scritte lungo i cavi: vicino al proprio capo, dove non coprono altre scritte, cavi o switch */
+function labeller(R,ways){const put=[],hit=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3],segs=[];
+ for(const w of ways)for(let k=1;k<w.pts.length;k++){const[p,q]=[w.pts[k-1],w.pts[k]];segs.push([Math.min(p[0],q[0])-1,Math.min(p[1],q[1])-1,Math.max(p[0],q[0])+1,Math.max(p[1],q[1])+1])}
+ return{put,place(P,text,far=1){const w=tw(text)*.86+2,all=[];let run=0,len=0;for(let k=1;k<P.length;k++)len+=Math.abs(P[k][0]-P[k-1][0])+Math.abs(P[k][1]-P[k-1][1]);const lim=Math.max(60,Math.min(420,len*far));
+  for(let k=1;k<P.length&&run<lim;k++){const[a,b]=[P[k-1],P[k]],L=Math.abs(b[0]-a[0])+Math.abs(b[1]-a[1]),h=a[1]===b[1],s=Math.sign(h?b[0]-a[0]:b[1]-a[1]);
+   for(let t=h?5:12;t<=(h?L-w-1:L-2)&&run+t<lim;t+=6){if(h){const x=s>0?a[0]+t:a[0]-t-w;all.push([x,a[1]-4],[x,a[1]+12])}else{const y=a[1]+s*t+(s>0?0:8);all.push([a[0]+5,y],[a[0]-5-w,y])}}run+=L}
+  const e=P[0],box=[e[0]-460,e[1]-460,e[0]+460,e[1]+460],near=R.filter(r=>hit(r,box)),sg=segs.filter(r=>hit(r,box));
+  for(const strict of[true,false])for(const[x,y]of all){const q=[x-1,y-9,x+w+1,y+2];if(put.some(o=>hit(o,q))||near.some(o=>hit(o,q))||strict&&sg.some(o=>hit(o,q)))continue;put.push(q);return[x,y]}
+  return null}}}
 const squarePath=P=>"M"+P.map(q=>q.join(" ")).join("L");
 const hot=(id,i)=>isBox(N.get(id))&&i!=null?{"data-port":id+"|"+i,style:"cursor:pointer;pointer-events:all"}:{};
 function drawStp(g,labels){const put=[],M=(x,y,t,id,i)=>{const w=t.length*6.6+4;while(put.some(q=>Math.abs(q.y-y)<11&&x<q.x+q.w&&q.x<x+w))y+=12;put.push({x,y,w});labels.append(sv("text",{x,y,...hot(id,i),"font-size":11,"font-weight":600,fill:"var(--stp)",stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","data-stp-label":1},t))};
  const at={fill:"none",stroke:"var(--block)","stroke-width":2.6,"data-stp":1},loops={};
  for(const l of stpLines())if(l.a===l.b){const a=pos.get(l.a),ya=a.cy+a.h/2,i=loops[l.a]=(loops[l.a]??-1)+1,x=a.x+22+i*9,w=a.w*.5-i*18,d=16+i*13;g.append(sv("path",{...at,"data-self":1,d:`M${x} ${ya-2}v${d+2}h${w}v${-(d+2)}`}));M(x+w+6,ya+d+2,l.port+" ↔ "+(l.far||"?"),l.a,l.i)}
- if(dragging)return;                       /* durante il trascinamento i percorsi si ricalcolano al rilascio */
- for(const q of findRoutes()){if(!q.pts||q.side)continue;g.append(sv("path",{...at,d:squarePath(q.pts),"data-from":q.l.a,"data-to":q.l.b}));M(q.x1+5,q.ya+12,q.l.port,q.l.a,q.l.i);if(q.l.far)M(q.end[0]+5,q.end[1]<q.end[2]?q.end[2]-4:q.end[2]+12,q.l.far,q.l.b,q.l.e)}}
+ for(const q of findRoutes()){if(q.kind!=="stp")continue;g.append(sv("path",{...at,d:squarePath(q.pts),"data-from":q.l.a,"data-to":q.l.b,"data-cable":q.key}));M(q.s.x+5,q.s.y+12,q.l.port,q.l.a,q.l.i);if(q.l.far)M(q.t.x+5,q.t.y<pos.get(q.b).cy?q.t.y-4:q.t.y+12,q.l.far,q.l.b,q.l.e)}
+ return put}
 function size(n){
  if(isBox(n)){const q=plate(n),b=balloon(n);const tags=tagsOf(n),tx=tags.map(t=>tw(t.port+t.to+(t.st?" · "+t.st:""),1)*.93+20);return{w:Math.max(q.w,b?b.w:0,...tx),h:q.h,up:b?b.h+1:0,b,tags,dn:(tags.length?tags.length*17+8:0)+(b?Math.max(24+b.rows.length*6,selfLoops(n,b)*13+16):0)}}
  return{w:30+tw(cut(title(n),34),n.type!=="host")+(n.ip&&n.ip!==title(n)?tw(n.ip)+10:0)+(guessText(n)?tw(guessText(n))+12:0),h:showTraffic?36:24}}
@@ -2980,26 +3022,30 @@ function layout(){
  /* uno switch segue il pulsante Host; cio' che gli sta sotto (switch non gestiti, access point) si apre insieme a lui */
  const isOpen=id=>(hostOnly(id)||showHosts)!==flip.has(id);
  const memo=new Map();function hostOnly(id){if(memo.has(id))return memo.get(id);const n=N.get(id);const r=(leaf(id)||["host","printer","phone","ap","hub"].includes(n.type))&&(kids.get(id)||[]).every(hostOnly);memo.set(id,r);return r}
+ /* dispositivi e switch non gestiti stanno al centro, sulla linea comune; gli switch gestiti meta' sopra e meta' sotto */
+ kids.forEach((a,k)=>{const h=a.filter(x=>!isBox(N.get(x))),w=a.filter(x=>isBox(N.get(x))),m=Math.ceil(w.length/2);if(h.length&&w.length)kids.set(k,[...w.slice(0,m),...h,...w.slice(m)])});
  layout.vis=vis;layout.host=hostOnly;layout.open=isOpen;layout.full=()=>[...kids].every(([id,ks])=>isOpen(id)||!ks.some(hostOnly));$("#tHost").setAttribute("aria-pressed",layout.full());let y=0;
  const place=(id,x)=>{const s=size(N.get(id)),ks=vis(id),top=y+(s.up||0);let cy;
   if(!ks.length){y=top;cy=y+s.h/2;y+=s.h+(s.dn||0)+(s.h>30?26:2)}
-  else{ks.forEach(k=>place(k,x+s.w+GAP));const a=pos.get(ks[0]),b=pos.get(ks[ks.length-1]);cy=(a.cy+b.cy)/2;
+  else{ks.forEach(k=>place(k,x+s.w+GAP));const hk=ks.filter(k=>!isBox(N.get(k))),mid=hk.length?hk:ks,a=pos.get(mid[0]),b=pos.get(mid[mid.length-1]);cy=(a.cy+b.cy)/2;
    if(cy-s.h/2<top){const d=top-(cy-s.h/2);ks.forEach(k=>shift(k,0,d));y+=d;cy+=d}
    y=Math.max(y,cy+s.h/2+(s.dn||0)+10)+(s.h>30?18:4)}
   pos.set(id,{x,cy,...s})};
  roots.forEach(r=>{place(r,0);y+=24});
- for(const r of roots)walk(r,0,0);
- function walk(id,dx,dy){const o=S.offsets[id]||[0,0],p=pos.get(id);if(!p)return;dx+=o[0];dy+=o[1];p.x+=dx;p.cy+=dy;vis(id).forEach(k=>walk(k,dx,dy))}
+ for(const r of roots)walk(r,0,0,0,0);
+ /* spostamenti: [x, y] di uno switch con i suoi dispositivi; terzo e quarto numero (o i soli due, nelle mappe vecchie) valgono per tutto il ramo */
+ function walk(id,bx,by,x,y){const[a,b,c,d]=shiftOf(id),p=pos.get(id);if(!p)return;bx+=c;by+=d;x+=a;y+=b;p.x+=bx+x;p.cy+=by+y;vis(id).forEach(k=>isBox(N.get(k))?walk(k,bx,by,0,0):walk(k,bx,by,x,y))}
  $("#tidy").hidden=!Object.keys(S.offsets).length;
 }
+const shiftOf=id=>{const o=S.offsets[id]||[0,0,0,0];return o.length===4?o:[0,0,o[0],o[1]]};
 function shift(id,dx,dy){const p=pos.get(id);if(!p)return;p.x+=dx;p.cy+=dy;layout.vis(id).forEach(k=>shift(k,dx,dy))}
 const ICON={host:"M2 3h12v8H2zM6 13h4",printer:"M4 6V2h8v4M2 6h12v6H2zM5 10h6v4H5z",phone:"M5 1h6v14H5zM7 12.5h2",router:"M8 1.5a6.5 6.5 0 1 0 .01 0M4.5 8h7M8 4.5v7",ap:"M8 9v5M5 7a4 4 0 0 1 6 0M2.5 4.5a8 8 0 0 1 11 0",hub:"M1.5 5h13v6h-13zM4 8h1M7.5 8h1M11 8h1",switch:"M1.5 5h13v6h-13zM4 8h1M7.5 8h1M11 8h1",cloud:"M8 1.5a6.5 6.5 0 1 0 .01 0M6 6.2c0-2.6 4-2.6 4 0 0 1.6-2 1.6-2 3M8 11.4v.4"};
 function traf(l,from){const e=[[l.a,l.ap],[l.b,l.bp]];if(from===l.b)e.reverse();for(const[i,p]of e){if(p==null)continue;const t=S.traffic[i+"|"+p];if(t)return{t:from&&i!==from?[t[1],t[0]]:t,p:portOf(N.get(i),p)}}}
 function wireStyle(l,down,from){const o={c:down?"var(--down)":"var(--wire)",w:1.4};if(showTraffic&&l.via){const t=traf(l,from);if(t){const m=Math.max(t.t[0],t.t[1]),u=t.p?.speed?m/t.p.speed:0;o.w=m<1e6?1.4:m<1e7?2.2:m<1e8?3.4:5;if(!down)o.c=u>.8?"var(--down)":u>.5?"var(--warn)":m>=1e6?"var(--accent)":"var(--wire)";o.t=t}}return o}
 function draw(){
- const g=$("#view"),focus=document.activeElement?.closest?.("[data-id]")?.dataset.id;g.replaceChildren();const W=sv("g"),L=sv("g"),X=sv("g"),T=sv("g",{"pointer-events":"none"});const Y=sv("g"),YL=sv("g",{"pointer-events":"none"});g.append(Y,W,X,L,T,YL);drawStp(Y,YL);
+ const g=$("#view"),act=document.activeElement?.closest?.("[data-id]"),focus=act?.matches(":focus-visible")?act.dataset.id:null;g.replaceChildren();const W=sv("g"),L=sv("g"),X=sv("g"),T=sv("g",{"pointer-events":"none"});const Y=sv("g"),YL=sv("g",{"pointer-events":"none"});const C=sv("g");g.append(Y,C,W,X,L,T,YL);const ways=findRoutes(),lab=labeller(obstacles(),ways);lab.put.push(...drawStp(Y,YL).map(q=>[q.x,q.y-10,q.x+q.w,q.y+2]));
  const hs=new Set(hits);
- for(const[id,p]of pos){const pr=parent.get(id);if(pr&&pos.has(pr.id)){const q=pos.get(pr.id),x1=q.x+q.w,x2=p.x,rx=x1+RAIL,s=wireStyle(pr.l,st(id)==="down",pr.id);
+ for(const[id,p]of pos){const pr=parent.get(id);if(pr&&pos.has(pr.id)&&!cable(id)){const q=pos.get(pr.id),x1=q.x+q.w,x2=p.x,rx=x1+RAIL,s=wireStyle(pr.l,st(id)==="down",pr.id);
    W.append(sv("path",{d:`M${x1} ${q.cy}H${rx}V${p.cy}H${x2}`,fill:"none",stroke:s.c,"stroke-width":s.w,"stroke-dasharray":pr.l.approx?"3 4":null}));
    if(blockedLink(pr.l)&&isBox(N.get(id)))W.append(sv("text",{x:rx+7,y:p.cy+13,"font-size":10.5,fill:"var(--warn)"},"bloccato da STP"));
    const a=pname(N.get(pr.id),pr.pp),b=isBox(N.get(id))?pname(N.get(id),pr.cp):"";
@@ -3008,14 +3054,19 @@ function draw(){
    if(b)W.append(sv("text",{x:x2-7,y:p.cy-4,"font-size":11,fill:"var(--soft)","text-anchor":"end",...halo,...hot(id,pr.cp)},cut(b,12)));
    if(s.t&&Math.max(s.t.t[0],s.t.t[1])>=1000)W.append(sv("text",{x:rx+7,y:p.cy+13,"font-size":10.5,fill:"var(--ink)"},"↓"+rate(s.t.t[0])+" ↑"+rate(s.t.t[1])))}
   L.append(nodeG(id,p,hs.has(id)))}
- const twins={},ways=dragging?[]:findRoutes();for(const l of extra){const a=pos.get(l.a),b=pos.get(l.b);if(!a||!b)continue;const s=wireStyle(l),pk=[l.a,l.b].sort().join(),bow=70+45*(twins[pk]=(twins[pk]??-1)+1);
-  const ya=rowY(a,l,l.a),yb=rowY(b,l,l.b);
-  /* sotto alle scritte; mentre si trascina, o se non c'e' un corridoio libero, un semplice gomito a sinistra */
-  const way=ways.find(r=>r.side&&r.l===l)?.pts||[[a.x,ya],[Math.min(a.x,b.x)-bow/3,ya],[Math.min(a.x,b.x)-bow/3,yb],[b.x,yb]];
-  Y.append(sv("path",{d:squarePath(way),fill:"none",stroke:l.second?"var(--accent)":"var(--warn)","stroke-width":s.w,"stroke-dasharray":"7 4","data-extra":1}));
-  for(const[x,y]of[[a.x,ya],[b.x,yb]])T.append(sv("circle",{cx:x,cy:y,r:3.5,fill:l.second?"var(--accent)":"var(--warn)"}))}
+ /* un cavo per ogni switch gestito, con la porta scritta vicino a ciascun capo */
+ const halo={stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","font-size":11},write=(P,t,at,far)=>{const q=t&&lab.place(P,t,far);if(q)W.append(sv("text",{x:q[0],y:q[1],...halo,...at},t))};
+ const tree=ways.filter(w=>w.kind==="tree").map(w=>({w,A:pname(N.get(w.a),parent.get(w.b).pp),B:pname(N.get(w.b),parent.get(w.b).cp),R:[...w.pts].reverse()}));
+ for(const{w,A,B}of tree){const s=wireStyle(w.l,st(w.b)==="down",w.a),e=sv("path",{d:squarePath(w.pts),fill:"none",stroke:s.c,"stroke-width":s.w,"stroke-dasharray":w.l.approx?"3 4":null,"data-cable":w.key,"data-from":w.a,"data-to":w.b});
+  e.append(sv("title",{},title(N.get(w.a))+(A?" ("+A+")":"")+" ↔ "+title(N.get(w.b))+(B?" ("+B+")":"")));C.append(e);w.s2=s}
+ for(const{w,A,B,R}of tree){write(R,B&&cut(B,14),{fill:"var(--soft)",...hot(w.b,parent.get(w.b).cp)},.6);write(w.pts,A&&cut(A,14),{fill:"var(--soft)",...hot(w.a,parent.get(w.b).pp)},.6)}
+ for(const{w,R}of tree){if(blockedLink(w.l))write(R,"bloccato da STP",{fill:"var(--warn)"});const t=w.s2.t;if(t&&Math.max(t.t[0],t.t[1])>=1000)write(R,"↓"+rate(t.t[0])+" ↑"+rate(t.t[1]),{fill:"var(--ink)"})}
+ for(const l of extra){const a=pos.get(l.a),b=pos.get(l.b);if(!a||!b)continue;const s=wireStyle(l),w=ways.find(r=>r.side&&r.l===l),way=w.pts;
+  Y.append(sv("path",{d:squarePath(way),fill:"none",stroke:l.second?"var(--accent)":"var(--warn)","stroke-width":s.w,"stroke-dasharray":"7 4","data-extra":1,"data-cable":w.key}));
+  for(const{x,y}of[w.s,w.t])T.append(sv("circle",{cx:x,cy:y,r:3.5,fill:l.second?"var(--accent)":"var(--warn)"}))}
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of pos.values()){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x+p.w+(p.b?40:0));y0=Math.min(y0,p.cy-p.h/2-(p.up||0));y1=Math.max(y1,p.cy+p.h/2+(p.dn||0)+(p.b?30:0))}
- const m=$('#view [data-stp],#view [data-extra]')?32:0;bounds=pos.size?{x:x0-m,y:y0-m,w:x1-x0+2*m,h:y1-y0+2*m}:null;move();
+ for(const w of ways)for(const[x,y]of w.pts){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
+ const m=$('#view [data-stp]')?24:0;bounds=pos.size?{x:x0-m,y:y0-m,w:x1-x0+2*m,h:y1-y0+2*m}:null;move();
  if(focus)$$("#view [data-id]").find(e=>e.dataset.id===focus)?.focus({preventScroll:true});
 }
 function nodeG(id,p,hit){
@@ -3054,16 +3105,20 @@ function setHosts(v){showHosts=v;flip.clear();store.set("hosts",v?"1":"0")}
 function turn(id){flip.delete(id)||flip.add(id)}
 function pick(id,go){if(big&&big.id!==id)hideBig();sel=id;tab("det");if(go)reveal(id);else draw();details()}
 
-/* ---------- puntatore: sposta la vista, trascina un ramo, pizzica per zoomare ---------- */
-const map=$("#map"),ptr=new Map();let grab=null;
+/* ---------- puntatore: sposta la vista, trascina uno switch con i suoi dispositivi, pizzica per zoomare ---------- */
+const map=$("#map"),ptr=new Map();let grab=null,later=null;
+function carry(id,dx,dy){for(const k of crew(id)){const p=pos.get(k);if(p){p.x+=dx;p.cy+=dy}}}
+/* lasciato sopra qualcos'altro: il posto libero piu' vicino. Restituisce di quanto si e' spostato ancora */
+function settle(id){if(!isBox(N.get(id)))return[0,0];const c=crew(id),A=[],B=[];for(const r of obstacles())if(!r[5])(c.has(r[4])?A:B).push(r);const m=12,bad=(x,y)=>A.some(a=>B.some(b=>a[0]+x-m<b[2]&&b[0]<a[2]+x+m&&a[1]+y-m<b[3]&&b[1]<a[3]+y+m));
+ for(let r=0;r<=1600;r+=16){let best=null;for(let k=-r;k<=r;k+=16)for(const[x,y]of[[k,-r],[k,r],[-r,k],[r,k]])if((!best||Math.hypot(x,y)<Math.hypot(...best))&&!bad(x,y))best=[x,y];if(best){carry(id,...best);return best}}return[0,0]}
 map.addEventListener("pointerdown",e=>{if(e.button)return;map.setPointerCapture(e.pointerId);ptr.set(e.pointerId,[e.clientX,e.clientY]);const f=e.target.closest("[data-fold]"),n=e.target.closest("[data-id]");
  grab={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y,id:n?.dataset.id,fold:f?.dataset.fold,port:e.target.closest("[data-port]")?.dataset.port,moved:false,dx:0,dy:0};if(ptr.size>1)grab=null});
 map.addEventListener("pointermove",e=>{if(!ptr.has(e.pointerId))return;const old=ptr.get(e.pointerId);
  if(ptr.size===2){const o=[...ptr].find(([k])=>k!==e.pointerId)[1],d0=Math.hypot(old[0]-o[0],old[1]-o[1]),d1=Math.hypot(e.clientX-o[0],e.clientY-o[1]),r=map.getBoundingClientRect();if(d0)zoom(d1/d0,(e.clientX+o[0])/2-r.left,(e.clientY+o[1])/2-r.top)}
  ptr.set(e.pointerId,[e.clientX,e.clientY]);if(!grab)return;const dx=e.clientX-grab.x,dy=e.clientY-grab.y;if(!grab.moved&&Math.hypot(dx,dy)<5)return;grab.moved=true;closePop();
- if(grab.id&&grab.id!=="?"){dragging=true;const nx=dx/view.k,ny=dy/view.k;shift(grab.id,nx-grab.dx,ny-grab.dy);grab.dx=nx;grab.dy=ny;draw()}else{map.classList.add("pan");view.x=grab.vx+dx;view.y=grab.vy+dy;move()}});
-function drop(e){ptr.delete(e.pointerId);map.classList.remove("pan");const g=grab;grab=null;dragging=false;if(!g||e.type==="pointercancel")return;
- if(g.moved){if(g.id&&g.id!=="?"){const o=S.offsets[g.id]||[0,0];S.offsets[g.id]=[o[0]+g.dx,o[1]+g.dy];run(api("offsets",{id:g.id,dx:o[0]+g.dx,dy:o[1]+g.dy}))}return}
+ if(grab.id&&grab.id!=="?"){dragging=grab.id;const nx=dx/view.k,ny=dy/view.k;carry(grab.id,nx-grab.dx,ny-grab.dy);grab.dx=nx;grab.dy=ny;later??=requestAnimationFrame(()=>{later=null;if(dragging)draw()})}else{map.classList.add("pan");view.x=grab.vx+dx;view.y=grab.vy+dy;move()}});
+function drop(e){ptr.delete(e.pointerId);map.classList.remove("pan");const g=grab;grab=null;dragging=false;if(later){cancelAnimationFrame(later);later=null}if(!g)return;if(e.type==="pointercancel"){if(g.moved){layout();draw()}return}
+ if(g.moved){if(g.id&&g.id!=="?"){const o=shiftOf(g.id),q=settle(g.id),v=[o[0]+g.dx+q[0],o[1]+g.dy+q[1],o[2],o[3]].map(Math.round);S.offsets[g.id]=v;layout();draw();run(api("offsets",{id:g.id,dx:v[0],dy:v[1]}))}return}
  if(g.port)return openPop(g.port,e.clientX,e.clientY);closePop();
  if(g.fold)fold(g.fold);else if(g.id)press(g.id);else{sel=null;draw();details()}}
 map.addEventListener("pointerup",drop);map.addEventListener("pointercancel",drop);

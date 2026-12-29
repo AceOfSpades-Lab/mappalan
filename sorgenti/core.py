@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.21"
+VERSION = "3.22"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2422,7 +2422,8 @@ class App:
                 if d.get("reset"):
                     self.offsets = {}
                 elif i in self.nodes:
-                    self.offsets[i] = [round(float(d["dx"])), round(float(d["dy"]))]
+                    old = self.offsets.get(i, [0, 0])        # due soli numeri: mappa vecchia, spostano tutto il ramo
+                    self.offsets[i] = [round(float(d["dx"])), round(float(d["dy"]))] + list(old[-2:])
                 self.bump()
             self.save()
         elif i not in self.nodes:
