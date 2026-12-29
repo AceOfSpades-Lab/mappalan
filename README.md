@@ -39,6 +39,7 @@ Richiede Python 3.8 o successivo, nessuna dipendenza.
 2. **Cerca switch**, poi seleziona quelli da usare.
 3. **Crea la mappa**. In **Tabella MAC** trovi i dati da cui è ricavata.
 4. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch apre solo i suoi. Clic su una porta per le sue VLAN, clic su uno switch per i dettagli, un secondo clic per ingrandirlo con i nomi dentro le porte; un altro clic e torna la mappa.
+5. **Cambi di porta**, in alto a destra: le porte degli switch che si accendono, si spengono o vengono bloccate da Spanning Tree, con ora e dispositivo collegato. Un cambio più breve dell'intervallo di controllo (30 secondi, si cambia nelle impostazioni) può sfuggire.
 
 ## Immagini
 

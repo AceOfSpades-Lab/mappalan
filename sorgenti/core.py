@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.20"
+VERSION = "3.21"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -1556,6 +1556,7 @@ class App:
         self.settings = json.loads(json.dumps(DEFAULTS))
         self.nodes, self.links, self.custom, self.offsets = {}, [], {}, {}
         self.events = collections.deque(maxlen=500)
+        self.portlog = collections.deque(maxlen=300)  # cambi di stato delle porte degli switch
         self.redo = False
         self.root_choice, self.last_scan, self.vers, self.bulk, self.cache = None, None, {}, {}, {}
         self.found, self.found_at, self.seen = [], None, {}      # apparati SNMP trovati; {id: [prima, ultima volta]}
@@ -1569,6 +1570,7 @@ class App:
         self.history = {}
         self.echo = {}                                # porte bloccate che indicano se stesse: (prima volta, letture)
         self.nostp = set()                            # switch che non pubblicano Spanning Tree
+        self.read_at, self.was = {}, {}               # ultima lettura delle porte; {(switch, porta): chi c'era}
 
     @property
     def net(self):
@@ -1680,6 +1682,7 @@ class App:
             if k in d:
                 setattr(self, k, scrub(d[k]))
         self.events.extend(e for e in d.get("events", []) if "\ufffd" not in e["msg"])
+        self.portlog.extend(scrub(d.get("portlog", [])))
         self.vers = {n["ip"]: n["ver"] for n in list(self.nodes.values()) + self.found if n.get("ver") is not None}
         self.redo = bool(self.nodes) and d.get("format") != MAP_FORMAT
         if self.redo:
@@ -1703,7 +1706,7 @@ class App:
             d = dict(client=self.client, last_scan=self.last_scan)       # per primi: l'elenco clienti legge solo questi
             d.update((k, getattr(self, k)) for k in ("nodes", "links", "custom", "offsets", "last_scan",
                                                "root_choice", "settings", "cache", "found", "found_at", "seen"))
-            d["events"] = list(self.events)
+            d["events"], d["portlog"] = list(self.events), list(self.portlog)
             d["format"] = 0 if self.redo else MAP_FORMAT
             try:
                 self._write(self.path, d)
@@ -1720,6 +1723,19 @@ class App:
     def event(self, kind, msg, node=None):
         with self.lock:
             self.events.append(dict(t=time.time(), kind=kind, msg=msg, node=node))
+
+    def attached(self, i, p):
+        """Chi risulta collegato a una porta secondo la mappa."""
+        out = [self.title(o) for l in self.links for x, q, o in ((l["a"], l["ap"], l["b"]), (l["b"], l["bp"], l["a"]))
+               if x == i and q is not None and q in (p["i"], p.get("lag")) and not l["approx"] and o in self.nodes]
+        return ", ".join(out[:2]) + (" e altri %d" % (len(out) - 2) if len(out) > 2 else "")
+
+    def port_change(self, kind, i, p, now):
+        """kind: up, down, block, free. late: il cambio e' avvenuto mentre nessuno guardava, l'ora e' quella della scoperta."""
+        last = self.read_at.get(i)
+        self.portlog.append(dict(t=now, kind=kind, node=i, sw=self.title(i), port=p["name"], alias=p.get("alias") or "",
+                                 dev=self.was.pop((i, p["i"]), None) or self.attached(i, p),
+                                 late=last is None or now - last > max(120, 3 * int(self.settings["interval"]))))
 
     def watched(self, i):
         w = self.custom.get(i, {}).get("watch")
@@ -2025,6 +2041,14 @@ class App:
             if i not in nodes and twin and i in self.custom:
                 self.custom.setdefault(twin, self.custom.pop(i))
         before = {} if redo else {i: self._place(i, self.links) for i in old if old[i]["type"] == "host"}
+        for i, n in nodes.items():                          # le porte cambiate le segnala il monitoraggio, subito dopo
+            prev = {} if redo else {p["i"]: p for p in old.get(i, {}).get("ports", [])}
+            for p in n.get("ports", []):
+                q = prev.get(p["i"])
+                if q and q["name"] == p["name"] and (q["oper"] == 1) != (p["oper"] == 1):
+                    self.was[i, p["i"]] = self.attached(i, q)
+                    p["oper"] = q["oper"]
+                    self.wake.set()
         self.nodes, self.links = nodes, links
         for i, p in before.items():
             q = self._place(i, links)
@@ -2065,7 +2089,7 @@ class App:
 
     def poll(self):
         with self.lock:
-            net, epoch = self.net, self.epoch
+            net, epoch, began = self.net, self.epoch, time.time()
             todo = [(i, n["ip"], n.get("community")) for i, n in self.nodes.items() if n["ip"]]
         ok = list(self.pool.map(lambda x: self._check(net, x), todo))
         changes = []
@@ -2103,7 +2127,7 @@ class App:
         list(self.pool.map(lambda x: self._counters(net, epoch, *x), infra))
         if lines and self.settings["smtp"]["on"]:
             threading.Thread(target=self._mail_quiet, args=(lines,), daemon=True).start()
-        if changes:
+        if changes or len(self.portlog) and self.portlog[-1]["t"] >= began:
             self.save()
 
     @staticmethod
@@ -2164,6 +2188,8 @@ class App:
             for p in self.nodes[i]["ports"]:
                 x = p["i"]
                 if x in oper:
+                    if (p["oper"] == 1) != (oper[x] == 1) and p["type"] in (6, 117, 62, 69) and not p.get("logical"):
+                        self.port_change("up" if oper[x] == 1 else "down", i, p, t)
                     if p["oper"] != oper[x] and p["type"] in (6, 117, 62, 69) and \
                             any((l["a"], l["ap"]) == (i, x) or (l["b"], l["bp"]) == (i, x) for l in self.links):
                         self.event("port", "%s porta %s: link %s" %
@@ -2173,6 +2199,7 @@ class App:
                 if new in (1, 2, 3, 4, 5, 6):
                     was, now = (v in (2, 6) and p["oper"] == 1 for v in (p.get("stp"), new))
                     if was != now and p["oper"] == 1 and p.get("stp"):
+                        self.port_change("block" if now else "free", i, p, t)
                         self.event("port", "%s porta %s: %s" % (self.title(i), p["name"],
                                    "bloccata da Spanning Tree" if now else "sbloccata da Spanning Tree, ora attiva"), i)
                     p["stp"] = new
@@ -2190,6 +2217,8 @@ class App:
                     a, b = dr * 8 / (t - old[0]), dt * 8 / (t - old[0])
                     self.traffic[key] = [round(a), round(b), err.get(x, 0), disc.get(x, 0)]
                     self.history.setdefault(key, collections.deque(maxlen=240)).append([round(t), round(a), round(b)])
+            if oper:
+                self.read_at[i] = t
 
     # --- avvisi
     def send_mail(self, lines, subject="MappaLAN: cambiamento di stato"):
@@ -2253,7 +2282,7 @@ class App:
     def state(self, rev):
         with self.lock:
             out = dict(client=self.client, cid=self.path or self.client, opened=self.opened, rev=self.rev, status=self.status, traffic=self.traffic, scan=self.scan,
-                       events=list(self.events)[-200:], last=self.last_scan, found_at=self.found_at,
+                       events=list(self.events)[-200:], changes=list(self.portlog)[-200:], last=self.last_scan, found_at=self.found_at,
                        oper={i: {p["i"]: p["oper"] for p in n["ports"]} for i, n in self.nodes.items() if n["ports"]},
                        stp={i: {p["i"]: p["stp"] for p in n["ports"] if p.get("stp")}
                             for i, n in self.nodes.items() if any(p.get("stp") for p in n["ports"])})

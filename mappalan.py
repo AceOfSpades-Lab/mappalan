@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.20"
+VERSION = "3.21"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -1556,6 +1556,7 @@ class App:
         self.settings = json.loads(json.dumps(DEFAULTS))
         self.nodes, self.links, self.custom, self.offsets = {}, [], {}, {}
         self.events = collections.deque(maxlen=500)
+        self.portlog = collections.deque(maxlen=300)  # cambi di stato delle porte degli switch
         self.redo = False
         self.root_choice, self.last_scan, self.vers, self.bulk, self.cache = None, None, {}, {}, {}
         self.found, self.found_at, self.seen = [], None, {}      # apparati SNMP trovati; {id: [prima, ultima volta]}
@@ -1569,6 +1570,7 @@ class App:
         self.history = {}
         self.echo = {}                                # porte bloccate che indicano se stesse: (prima volta, letture)
         self.nostp = set()                            # switch che non pubblicano Spanning Tree
+        self.read_at, self.was = {}, {}               # ultima lettura delle porte; {(switch, porta): chi c'era}
 
     @property
     def net(self):
@@ -1680,6 +1682,7 @@ class App:
             if k in d:
                 setattr(self, k, scrub(d[k]))
         self.events.extend(e for e in d.get("events", []) if "\ufffd" not in e["msg"])
+        self.portlog.extend(scrub(d.get("portlog", [])))
         self.vers = {n["ip"]: n["ver"] for n in list(self.nodes.values()) + self.found if n.get("ver") is not None}
         self.redo = bool(self.nodes) and d.get("format") != MAP_FORMAT
         if self.redo:
@@ -1703,7 +1706,7 @@ class App:
             d = dict(client=self.client, last_scan=self.last_scan)       # per primi: l'elenco clienti legge solo questi
             d.update((k, getattr(self, k)) for k in ("nodes", "links", "custom", "offsets", "last_scan",
                                                "root_choice", "settings", "cache", "found", "found_at", "seen"))
-            d["events"] = list(self.events)
+            d["events"], d["portlog"] = list(self.events), list(self.portlog)
             d["format"] = 0 if self.redo else MAP_FORMAT
             try:
                 self._write(self.path, d)
@@ -1720,6 +1723,19 @@ class App:
     def event(self, kind, msg, node=None):
         with self.lock:
             self.events.append(dict(t=time.time(), kind=kind, msg=msg, node=node))
+
+    def attached(self, i, p):
+        """Chi risulta collegato a una porta secondo la mappa."""
+        out = [self.title(o) for l in self.links for x, q, o in ((l["a"], l["ap"], l["b"]), (l["b"], l["bp"], l["a"]))
+               if x == i and q is not None and q in (p["i"], p.get("lag")) and not l["approx"] and o in self.nodes]
+        return ", ".join(out[:2]) + (" e altri %d" % (len(out) - 2) if len(out) > 2 else "")
+
+    def port_change(self, kind, i, p, now):
+        """kind: up, down, block, free. late: il cambio e' avvenuto mentre nessuno guardava, l'ora e' quella della scoperta."""
+        last = self.read_at.get(i)
+        self.portlog.append(dict(t=now, kind=kind, node=i, sw=self.title(i), port=p["name"], alias=p.get("alias") or "",
+                                 dev=self.was.pop((i, p["i"]), None) or self.attached(i, p),
+                                 late=last is None or now - last > max(120, 3 * int(self.settings["interval"]))))
 
     def watched(self, i):
         w = self.custom.get(i, {}).get("watch")
@@ -2025,6 +2041,14 @@ class App:
             if i not in nodes and twin and i in self.custom:
                 self.custom.setdefault(twin, self.custom.pop(i))
         before = {} if redo else {i: self._place(i, self.links) for i in old if old[i]["type"] == "host"}
+        for i, n in nodes.items():                          # le porte cambiate le segnala il monitoraggio, subito dopo
+            prev = {} if redo else {p["i"]: p for p in old.get(i, {}).get("ports", [])}
+            for p in n.get("ports", []):
+                q = prev.get(p["i"])
+                if q and q["name"] == p["name"] and (q["oper"] == 1) != (p["oper"] == 1):
+                    self.was[i, p["i"]] = self.attached(i, q)
+                    p["oper"] = q["oper"]
+                    self.wake.set()
         self.nodes, self.links = nodes, links
         for i, p in before.items():
             q = self._place(i, links)
@@ -2065,7 +2089,7 @@ class App:
 
     def poll(self):
         with self.lock:
-            net, epoch = self.net, self.epoch
+            net, epoch, began = self.net, self.epoch, time.time()
             todo = [(i, n["ip"], n.get("community")) for i, n in self.nodes.items() if n["ip"]]
         ok = list(self.pool.map(lambda x: self._check(net, x), todo))
         changes = []
@@ -2103,7 +2127,7 @@ class App:
         list(self.pool.map(lambda x: self._counters(net, epoch, *x), infra))
         if lines and self.settings["smtp"]["on"]:
             threading.Thread(target=self._mail_quiet, args=(lines,), daemon=True).start()
-        if changes:
+        if changes or len(self.portlog) and self.portlog[-1]["t"] >= began:
             self.save()
 
     @staticmethod
@@ -2164,6 +2188,8 @@ class App:
             for p in self.nodes[i]["ports"]:
                 x = p["i"]
                 if x in oper:
+                    if (p["oper"] == 1) != (oper[x] == 1) and p["type"] in (6, 117, 62, 69) and not p.get("logical"):
+                        self.port_change("up" if oper[x] == 1 else "down", i, p, t)
                     if p["oper"] != oper[x] and p["type"] in (6, 117, 62, 69) and \
                             any((l["a"], l["ap"]) == (i, x) or (l["b"], l["bp"]) == (i, x) for l in self.links):
                         self.event("port", "%s porta %s: link %s" %
@@ -2173,6 +2199,7 @@ class App:
                 if new in (1, 2, 3, 4, 5, 6):
                     was, now = (v in (2, 6) and p["oper"] == 1 for v in (p.get("stp"), new))
                     if was != now and p["oper"] == 1 and p.get("stp"):
+                        self.port_change("block" if now else "free", i, p, t)
                         self.event("port", "%s porta %s: %s" % (self.title(i), p["name"],
                                    "bloccata da Spanning Tree" if now else "sbloccata da Spanning Tree, ora attiva"), i)
                     p["stp"] = new
@@ -2190,6 +2217,8 @@ class App:
                     a, b = dr * 8 / (t - old[0]), dt * 8 / (t - old[0])
                     self.traffic[key] = [round(a), round(b), err.get(x, 0), disc.get(x, 0)]
                     self.history.setdefault(key, collections.deque(maxlen=240)).append([round(t), round(a), round(b)])
+            if oper:
+                self.read_at[i] = t
 
     # --- avvisi
     def send_mail(self, lines, subject="MappaLAN: cambiamento di stato"):
@@ -2253,7 +2282,7 @@ class App:
     def state(self, rev):
         with self.lock:
             out = dict(client=self.client, cid=self.path or self.client, opened=self.opened, rev=self.rev, status=self.status, traffic=self.traffic, scan=self.scan,
-                       events=list(self.events)[-200:], last=self.last_scan, found_at=self.found_at,
+                       events=list(self.events)[-200:], changes=list(self.portlog)[-200:], last=self.last_scan, found_at=self.found_at,
                        oper={i: {p["i"]: p["oper"] for p in n["ports"]} for i, n in self.nodes.items() if n["ports"]},
                        stp={i: {p["i"]: p["stp"] for p in n["ports"] if p.get("stp")}
                             for i, n in self.nodes.items() if any(p.get("stp") for p in n["ports"])})
@@ -2679,14 +2708,17 @@ details{margin-top:14px}summary{cursor:pointer;font-weight:600}
 #menu>div{position:absolute;right:0;top:36px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:5px;z-index:5;display:grid;box-shadow:0 6px 18px #0002}
 #menu>div button{border:0;text-align:left}
 svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
-@media(max-width:1100px){#legend{bottom:auto;top:10px}}
+#moves{position:absolute;right:12px;top:12px;z-index:2;width:310px;max-height:min(46%,360px);display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line);border-radius:7px;box-shadow:0 4px 14px #0002}
+#mvT{display:flex;justify-content:space-between;gap:8px;width:100%;border:0;background:none;padding:8px 12px;font-weight:600;text-align:left}#mvT b{color:var(--accent)}
+#mvL{overflow:auto;padding:0 12px 6px}#mvL .ev{padding:6px 0}#mvL .ev .sub{font-size:12px;overflow-wrap:anywhere}#mvL .ev>div{min-width:0}#mvL p{margin:0 0 6px}
+@media(max-width:1100px){#legend{bottom:auto;top:12px;right:auto;left:12px;max-width:calc(100% - 346px)}}
 @media(max-width:800px){body{grid-template:auto auto minmax(0,1fr) minmax(0,42vh)/1fr}aside{grid-row:4;grid-column:1;border-left:0;border-top:1px solid var(--line)}.counts{margin-left:0}}
-@media print{header,aside,#bar,#tools{display:none!important}body{display:block}#stage{height:100vh}}
+@media print{header,aside,#bar,#tools,#moves{display:none!important}body{display:block}#stage{height:100vh}}
 </style>
 </head>
 <body>
 <header>
- <h1 title="Versione 3.20">MappaLAN</h1>
+ <h1 title="Versione 3.21">MappaLAN</h1>
  <button id="bCli" title="Cambia cliente" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -2706,6 +2738,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
   <button class="main" id="eSet">Configura la rete</button><button id="ePick" hidden>Scegli gli switch</button></div></div>
  <div id="tools"><button id="fit">Adatta</button><button id="zin" aria-label="Ingrandisci">+</button><button id="zout" aria-label="Riduci">−</button>
   <button id="tHost" title="Mostra o nasconde i dispositivi di tutti gli switch" aria-pressed="true">Host</button><button id="tTraf" aria-pressed="false">Traffico</button><button id="tidy" hidden>Riordina</button></div>
+ <section id="moves" aria-label="Cambi di porta" hidden><button id="mvT" aria-expanded="true" aria-controls="mvL"></button><div id="mvL"></div></section>
  <div id="big" role="dialog" aria-label="Switch ingrandito" hidden></div>
  <div id="pop" role="dialog" aria-label="VLAN della porta" hidden></div>
  <div id="legend" hidden><span><i style="background:var(--up)"></i>collegata</span><span><i style="background:var(--led-off)"></i>libera</span><span><i style="background:var(--block)"></i>bloccata da STP</span><span><i style="background:var(--block);width:20px;height:3px;vertical-align:middle"></i>cavo bloccato da STP</span></div>
@@ -3157,6 +3190,21 @@ const ipKey=n=>n.ip?n.ip.split(".").reduce((a,b)=>a*256+ +b,0):1e12;
 function devices(){const b=$("#list"),top=b.scrollTop,ns=S.nodes.filter(n=>n.type!=="hub"&&(!hits.length&&!$("#q").value.trim()||hits.includes(n.id))).sort((a,b)=>ipKey(a)-ipKey(b));
  b.replaceChildren(ns.length?el("table",{},el("thead",{},el("tr",{},el("th",{textContent:"Dispositivo"}),el("th",{textContent:"Collegato a"}))),el("tbody",{},...ns.map(n=>{const x=neighbours(n.id).find(x=>x.his!=null)||neighbours(n.id)[0];
  return el("tr",{className:"go",on:{click:()=>pick(n.id,true)}},el("td",{},dot(st(n.id)),el("button",{className:"linkish",textContent:title(n)}),el("div",{className:"sub",textContent:n.ip||n.macs[0]||""})),el("td",{},x?title(N.get(x.o)):"",x&&x.his!=null?el("div",{className:"sub",textContent:"porta "+pname(N.get(x.o),x.his)}):""))}))):el("p",{className:"sub",textContent:"Nessun dispositivo da mostrare."}));b.scrollTop=top}
+/* ---------- riquadro in alto a destra: ultimi cambi di stato delle porte ---------- */
+let mvOpen=store.get("moves")!=="0",mvSeen=null,mvKey="";
+const MOVE={up:["up","accesa"],down:["down","spenta"],block:["block","bloccata da STP"],free:["up","sbloccata da STP"]};
+const clock=t=>{const d=new Date(t*1000);return d.toDateString()===new Date().toDateString()?d.toLocaleTimeString("it-IT"):when(t)};
+function moves(){const c=S.changes||[],last=c.length?c[c.length-1].t:0;$("#moves").hidden=!S.nodes.length;if(mvSeen===null||mvOpen)mvSeen=last;
+ const k=JSON.stringify([mvOpen,mvSeen,c,S.settings?.interval,new Date().toDateString(),S.rev]);if(k===mvKey)return;mvKey=k;
+ const fresh=c.filter(e=>e.t>mvSeen).length;$("#mvT").setAttribute("aria-expanded",mvOpen);
+ $("#mvT").replaceChildren(el("span",{textContent:"Cambi di porta"}),el("span",{},fresh?el("b",{textContent:fresh===1?"1 nuovo ":fresh+" nuovi "}):"",mvOpen?"−":"+"));
+ const b=$("#mvL"),top=b.scrollTop;b.hidden=!mvOpen;
+ b.replaceChildren(...(c.length?[...c].reverse().map(e=>{const [col,txt]=MOVE[e.kind]||["",e.kind],head=e.sw+" · porta "+short(e.port)+" "+txt;
+  return el("div",{className:"ev"},dot(col),el("div",{},N.has(e.node)?el("button",{className:"linkish",textContent:head,title:"Mostra lo switch",on:{click:()=>pick(e.node,true)}}):el("span",{textContent:head}),
+   e.dev||e.alias?el("div",{className:"sub",textContent:[e.dev?(e.kind==="down"?"C'era: ":"Ultimo collegato: ")+e.dev:"",e.alias].filter(Boolean).join(" · ")}):"",
+   el("div",{className:"sub",textContent:clock(e.t)+(e.late?" · cambiata prima, mentre non controllavo":"")})))}):
+  [el("p",{className:"sub",textContent:"Nessun cambio finora. Controllo le porte degli switch ogni "+(S.settings?.interval||30)+" secondi."})]));b.scrollTop=top}
+$("#mvT").onclick=()=>{mvOpen=!mvOpen;store.set("moves",mvOpen?"1":"0");moves()};
 function events(){const b=$("#ev"),top=b.scrollTop;b.replaceChildren(...(S.events.length?[...S.events].reverse().map(e=>el("div",{className:"ev"},dot(e.kind),el("time",{textContent:when(e.t)}),e.node&&N.has(e.node)?el("button",{className:"linkish",textContent:e.msg,on:{click:()=>pick(e.node,true)}}):el("span",{textContent:e.msg}))):[el("p",{className:"sub",textContent:"Qui compaiono dispositivi nuovi, spenti o spostati di porta."})]));b.scrollTop=top}
 function bar(){const b=$("#bar"),s=S.scan;b.hidden=!s.running&&!s.error&&!note;b.className=s.error&&!note&&!s.running?"err":"";
  if(s.running)b.replaceChildren(el("progress",{max:100,value:s.pct,"aria-label":"Avanzamento"}),el("span",{textContent:s.msg}));else b.replaceChildren(note||s.error||"");
@@ -3251,13 +3299,13 @@ document.addEventListener("keydown",e=>{if(e.key==="/"&&!/INPUT|TEXTAREA|SELECT/
 let timer,busy=null;
 function tick(){return busy=(busy||Promise.resolve()).then(load)}
 async function load(){clearTimeout(timer);try{const r=await fetch("/api/state?rev="+S.rev);if(r.status===403)throw 403;if(!r.ok)throw 0;const d=await r.json(),fresh=!!d.nodes||JSON.stringify([d.stp,d.oper])!==JSON.stringify([S.stp,S.oper]);if(tick.off){tick.off=false;note=""}
-  const news=S.loaded&&d.cid===S.cid&&d.found_at&&d.found_at!==S.found_at&&!d.scan.error;Object.assign(S,d);S.loaded=true;if(news)openPick();$("#bCli").hidden=!S.opened;$("#bCli").textContent=S.client||"Mappa precedente";if(!S.opened&&!dc.open)openCli();
+  const news=S.loaded&&d.cid===S.cid&&d.found_at&&d.found_at!==S.found_at&&!d.scan.error;Object.assign(S,d);S.loaded=true;if(news)openPick();if(moves.cid!==S.cid){moves.cid=S.cid;mvSeen=null}$("#bCli").hidden=!S.opened;$("#bCli").textContent=S.client||"Mappa precedente";if(!S.opened&&!dc.open)openCli();
   if(!dragging){if(fresh){if(!fitted&&S.nodes.length>250){showHosts=false;flip.clear()}layout();search()}
    draw();if(!fitted&&S.nodes.length){fitted=true;fit()}}
   if(sel&&!N.has(sel))sel=null;
   drawBig();
   $("#empty").hidden=S.nodes.length>0||S.scan.running;$("#ePick").hidden=!S.found?.length;$("#legend").hidden=!S.nodes.some(isBox);$("#tools").hidden=!S.nodes.length;
-  bar();counts();if(!$("#det").hidden)details();if(!$("#list").hidden)devices();if(!$("#ev").hidden)events();
+  bar();counts();if(!$("#det").hidden)details();if(!$("#list").hidden)devices();if(!$("#ev").hidden)events();moves();
  }catch(e){if(e!==0&&e!==403&&!(e instanceof TypeError))console.error(e);tick.off=true;note=e===403?"MappaLAN è stato riavviato: usa il nuovo collegamento mostrato nella sua finestra.":"Programma non raggiungibile: controlla che MappaLAN sia ancora in esecuzione.";bar()}
  timer=setTimeout(tick,S.scan.running?700:3000)}
 addEventListener("resize",()=>{if(bounds)move();drawBig()});tick();

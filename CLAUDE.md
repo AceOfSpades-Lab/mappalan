@@ -27,6 +27,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 9. Ogni cliente ha un archivio separato; prima della scelta non si interroga nulla in rete.
 10. Non chiedere mai password o token. Incollare tabelle ARP o leggere SNMP dal firewall: accantonato per prudenza, non proporlo come attivo.
 11. **Programma autonomo, senza dati finti**: niente rete demo, pulsanti demo o nomi inventati in `sorgenti/`. Stanno solo in `prove/`.
+12. Riquadro **Cambi di porta** in alto a destra sulla mappa, riducibile: ogni porta di switch che si accende, si spegne o viene bloccata da STP.
 
 ## Pubblicare
 
@@ -49,10 +50,11 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 - Porta bloccata, altro capo: i MikroTik possono numerare le porte in Spanning Tree diversamente da SNMP (`own_ids`), e uno switch con Spanning Tree spento fa sembrare di avere davanti quello dopo (`beyond`). Prova: `stp_altro_capo`.
 - Aggregazioni e Spanning Tree: conta lo stato dell'aggregazione, non delle sue porte (`bundled`); l'HP 1920 da' le singole porte per bloccate con se stesse come altro capo. Prova: `stp_aggregati`.
 - Gli apparati possono mandare valori anomali: usare `nums()` per i numeri e `quad()` per gli IP.
+- Cambi di porta (`portlog`, `port_change`): li rileva solo il monitoraggio; la scansione lascia lo stato vecchio alle porte cambiate e sveglia il monitoraggio, cosi' nessun cambio si perde o si ripete. Prova: `cambi_porte`.
 - Sicurezza della pagina: chiave nel collegamento che diventa cookie, controllo di Host e dell'intestazione `X-MappaLAN`, nessun `innerHTML`.
 
-## Stato (28 dicembre 2026)
+## Stato (29 dicembre 2026)
 
-- Pubblicata la 3.20 (stato STP delle aggregazioni). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.21 (riquadro Cambi di porta). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.
