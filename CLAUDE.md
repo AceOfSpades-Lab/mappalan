@@ -54,10 +54,11 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 - Gli apparati possono mandare valori anomali: usare `nums()` per i numeri e `quad()` per gli IP.
 - Cambi di porta (`portlog`, `port_change`): li rileva solo il monitoraggio; la scansione lascia lo stato vecchio alle porte cambiate e sveglia il monitoraggio, cosi' nessun cambio si perde o si ripete. Prova: `cambi_porte`.
 - Percorsi dei cavi (`findRoutes`): una griglia comune a cavi grigi, gialli e blu; un punto occupato si puo' solo incrociare ad angolo retto. Mentre si trascina si rifanno solo i cavi toccati. I percorsi si riusano finche' la disposizione non cambia, ma `l` va sempre ripreso dai dati nuovi, altrimenti i cavi blu spariscono (prova: `cavi_aggiornati`). `offsets`: [x, y] dello switch, piu' [x, y] del ramo per le mappe vecchie. Prova: `connettori`.
+- Switch sistemati a mano (`keep`, `held` nella pagina, `anchor` nel programma): gli spostamenti valgono rispetto alla disposizione automatica, quindi quando si aggiunge o toglie uno switch o cambia la radice si ricalcolano, e gli altri restano fermi. Prova: `posizioni_ferme`.
 - Sicurezza della pagina: chiave nel collegamento che diventa cookie, controllo di Host e dell'intestazione `X-MappaLAN`, nessun `innerHTML`.
 
 ## Stato (29 dicembre 2026)
 
-- Pubblicata la 3.26 (anche i cavi gialli e blu cambiano lato). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.27 (gli switch sistemati a mano restano fermi se se ne aggiunge o toglie uno). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

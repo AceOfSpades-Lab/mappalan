@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.26"
+VERSION = "3.27"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -1614,6 +1614,7 @@ class App:
     def reset(self):
         self.settings = json.loads(json.dumps(DEFAULTS))
         self.nodes, self.links, self.custom, self.offsets = {}, [], {}, {}
+        self.anchor = {}                             # dove stanno gli switch sistemati a mano (lo scrive la pagina)
         self.events = collections.deque(maxlen=500)
         self.portlog = collections.deque(maxlen=300)  # cambi di stato delle porte degli switch
         self.redo = False
@@ -1737,7 +1738,7 @@ class App:
             except OSError:
                 pass
             d = {}
-        for k in ("nodes", "links", "custom", "offsets", "last_scan", "root_choice", "cache", "found", "found_at", "seen"):
+        for k in ("nodes", "links", "custom", "offsets", "anchor", "last_scan", "root_choice", "cache", "found", "found_at", "seen"):
             if k in d:
                 setattr(self, k, scrub(d[k]))
         self.events.extend(e for e in d.get("events", []) if "\ufffd" not in e["msg"])
@@ -1763,7 +1764,7 @@ class App:
             if not self.path:
                 return
             d = dict(client=self.client, last_scan=self.last_scan)       # per primi: l'elenco clienti legge solo questi
-            d.update((k, getattr(self, k)) for k in ("nodes", "links", "custom", "offsets", "last_scan",
+            d.update((k, getattr(self, k)) for k in ("nodes", "links", "custom", "offsets", "anchor", "last_scan",
                                                "root_choice", "settings", "cache", "found", "found_at", "seen"))
             d["events"], d["portlog"] = list(self.events), list(self.portlog)
             d["format"] = 0 if self.redo else MAP_FORMAT
@@ -2353,7 +2354,7 @@ class App:
             if rev != str(self.rev):
                 inside = self.in_ranges()
                 root = self.root_choice if self.root_choice in self.nodes else pick_root(self.nodes, self.links)
-                out.update(links=self.links, offsets=self.offsets, settings=self.settings, root=root,
+                out.update(links=self.links, offsets=self.offsets, anchor=self.anchor, settings=self.settings, root=root,
                            found=[{k: v for k, v in f.items() if k != "comm"} for f in self.found],
                            nodes=[dict({k: v for k, v in n.items() if k != "community"},
                                        **{"label": "", "note": "", **self.custom.get(i, {}), "watch": self.watched(i), "inside": any(ip in inside for ip in n["ips"]), "vendor": vendor(n["macs"][0] if n["macs"] else "")})
@@ -2484,7 +2485,15 @@ class App:
         elif name == "offsets":
             with self.lock:
                 if d.get("reset"):
-                    self.offsets = {}
+                    self.offsets, self.anchor = {}, {}
+                elif "anchor" in d:                          # switch aggiunti o tolti: gli altri restano dove sono
+                    new = {str(k): [round(float(x)) for x in v] for k, v in (d.get("map") or {}).items()}
+                    if any(len(v) != 4 for v in new.values()) or not isinstance(d["anchor"], dict):
+                        raise ValueError("Posizioni non valide.")
+                    self.offsets.update(new)
+                    self.anchor = d["anchor"] if self.offsets else {}      # arrivato dopo Riordina: non vale piu'
+                    if not new:                              # solo un promemoria: la pagina non deve ridisegnare
+                        self.rev -= 1
                 elif i in self.nodes:
                     old = self.offsets.get(i, [0, 0])        # due soli numeri: mappa vecchia, spostano tutto il ramo
                     self.offsets[i] = [round(float(d["dx"])), round(float(d["dy"]))] + list(old[-2:])

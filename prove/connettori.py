@@ -76,7 +76,7 @@ with sync_playwright() as p:
         dico("  lasciato sopra un altro switch: si affianca", pg.evaluate("[...pos].filter(([k])=>isBox(N.get(k))).every(([k,p],i,A)=>A.every(([j,q])=>j===k||p.x>=q.x+q.w||q.x>=p.x+p.w||p.cy-p.h/2>=q.cy+q.h/2||q.cy-q.h/2>=p.cy+p.h/2))"), True); misura("  dopo")
         pg.click("#tidy"); pg.wait_for_timeout(400); dico("  Riordina", {n: [round(v) for v in dove(n)[:2]] for n in d.sw}, {n: [round(v) for v in prima[n]] for n in d.sw})
     # mappe vecchie: due soli numeri spostano tutto il ramo
-    i = pg.evaluate("[...N.values()].find(x=>x.name==='sw-magazzino').id"); v = [dove(n)[:2] for n in ("sw-magazzino", "sw-produzione")]; a.offsets = {i: [70, 40]}; a.bump(); pg.wait_for_function("Object.keys(S.offsets).length===1", timeout=9000); pg.wait_for_timeout(100)
+    i = pg.evaluate("[...N.values()].find(x=>x.name==='sw-magazzino').id"); v = [dove(n)[:2] for n in ("sw-magazzino", "sw-produzione")]; pg.evaluate("held=null"); a.offsets, a.anchor = {i: [70, 40]}, {}; a.bump(); pg.wait_for_function("Object.keys(S.offsets).length===1", timeout=9000); pg.wait_for_timeout(100)
     w = [dove(n)[:2] for n in ("sw-magazzino", "sw-produzione")]; dico("mappe vecchie: il ramo resta dov'era", [[round(q[0] - r[0]), round(q[1] - r[1])] for q, r in zip(w, v)], [[70, 40]] * 2)
     a.command("offsets", dict(id=i, dx=10, dy=5)); dico("  e poi si sposta da solo", a.offsets[i], [10, 5, 70, 40])
 
@@ -87,7 +87,7 @@ with sync_playwright() as p:
     LATI = "(([u,v])=>routeMemo.map(w=>{const f=(id,s)=>{const o=outer(id);return s.x===o.r?'destra':s.x===o.x?'sinistra':s.y<pos.get(id).cy?'sopra':'sotto'},r=w.a===u;return[w.kind,f(u,r?w.s:w.t),f(v,r?w.t:w.s)]}).sort())"
     opposto = dict(destra="sinistra", sinistra="destra", sopra="sotto", sotto="sopra"); usati = {}
     for lato, off in dict(destra=[200, 0, 0, 0], sinistra=[-1250, 0, 0, 0], sopra=[-330, -500, 0, 0], sotto=[-330, 500, 0, 0]).items():
-        a.offsets = {v: off}; a.bump(); pg.wait_for_function("([v,o])=>S.nodes.length===2&&JSON.stringify(S.offsets[v])===JSON.stringify(o)", arg=[v, off], timeout=9000); pg.evaluate("fit()"); pg.wait_for_timeout(100)
+        pg.evaluate("held=null"); a.offsets, a.anchor = {v: off}, {}; a.bump(); pg.wait_for_function("([v,o])=>S.nodes.length===2&&JSON.stringify(S.offsets[v])===JSON.stringify(o)", arg=[v, off], timeout=9000); pg.evaluate("fit()"); pg.wait_for_timeout(100)
         r = pg.evaluate(LATI, [u, v]); dico("altro switch a " + lato, [k for k, x, y in r if x == opposto[lato] or y == lato], []); dico("  cavi", [k for k, _, _ in r], ["side", "stp", "tree"]); misura("  disegno")
         for k, x, _ in r:
             usati.setdefault(k, set()).add(x)
@@ -96,7 +96,7 @@ with sync_playwright() as p:
 
     lenti = []
     for n, seme in ((8, 1), (15, 2), (15, 3), (30, 4), (30, 5), (30, 6), (60, 7)):
-        a.nodes, a.links = rete(n, seme); a.offsets, a.root_choice = {}, None; a.bump(); pg.wait_for_function("n=>S.nodes.filter(isBox).length===n", arg=n, timeout=9000); pg.evaluate("setHosts(false);layout();draw();fit()"); misura("%d switch" % n)
+        a.nodes, a.links = rete(n, seme); a.offsets, a.anchor, a.root_choice = {}, {}, None; a.bump(); pg.wait_for_function("([r,n])=>S.rev>=r&&S.nodes.filter(isBox).length===n", arg=[a.rev, n], timeout=9000); pg.evaluate("setHosts(false);layout();draw();fit()"); misura("%d switch" % n)
         r = random.Random(seme); mossi = r.sample(["switch-%02d" % k for k in range(n)], 4)
         for q in mossi:
             trascina(q, r.randrange(-300, 300), r.randrange(-200, 200), 6)

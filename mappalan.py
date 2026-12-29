@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.26"
+VERSION = "3.27"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -1614,6 +1614,7 @@ class App:
     def reset(self):
         self.settings = json.loads(json.dumps(DEFAULTS))
         self.nodes, self.links, self.custom, self.offsets = {}, [], {}, {}
+        self.anchor = {}                             # dove stanno gli switch sistemati a mano (lo scrive la pagina)
         self.events = collections.deque(maxlen=500)
         self.portlog = collections.deque(maxlen=300)  # cambi di stato delle porte degli switch
         self.redo = False
@@ -1737,7 +1738,7 @@ class App:
             except OSError:
                 pass
             d = {}
-        for k in ("nodes", "links", "custom", "offsets", "last_scan", "root_choice", "cache", "found", "found_at", "seen"):
+        for k in ("nodes", "links", "custom", "offsets", "anchor", "last_scan", "root_choice", "cache", "found", "found_at", "seen"):
             if k in d:
                 setattr(self, k, scrub(d[k]))
         self.events.extend(e for e in d.get("events", []) if "\ufffd" not in e["msg"])
@@ -1763,7 +1764,7 @@ class App:
             if not self.path:
                 return
             d = dict(client=self.client, last_scan=self.last_scan)       # per primi: l'elenco clienti legge solo questi
-            d.update((k, getattr(self, k)) for k in ("nodes", "links", "custom", "offsets", "last_scan",
+            d.update((k, getattr(self, k)) for k in ("nodes", "links", "custom", "offsets", "anchor", "last_scan",
                                                "root_choice", "settings", "cache", "found", "found_at", "seen"))
             d["events"], d["portlog"] = list(self.events), list(self.portlog)
             d["format"] = 0 if self.redo else MAP_FORMAT
@@ -2353,7 +2354,7 @@ class App:
             if rev != str(self.rev):
                 inside = self.in_ranges()
                 root = self.root_choice if self.root_choice in self.nodes else pick_root(self.nodes, self.links)
-                out.update(links=self.links, offsets=self.offsets, settings=self.settings, root=root,
+                out.update(links=self.links, offsets=self.offsets, anchor=self.anchor, settings=self.settings, root=root,
                            found=[{k: v for k, v in f.items() if k != "comm"} for f in self.found],
                            nodes=[dict({k: v for k, v in n.items() if k != "community"},
                                        **{"label": "", "note": "", **self.custom.get(i, {}), "watch": self.watched(i), "inside": any(ip in inside for ip in n["ips"]), "vendor": vendor(n["macs"][0] if n["macs"] else "")})
@@ -2484,7 +2485,15 @@ class App:
         elif name == "offsets":
             with self.lock:
                 if d.get("reset"):
-                    self.offsets = {}
+                    self.offsets, self.anchor = {}, {}
+                elif "anchor" in d:                          # switch aggiunti o tolti: gli altri restano dove sono
+                    new = {str(k): [round(float(x)) for x in v] for k, v in (d.get("map") or {}).items()}
+                    if any(len(v) != 4 for v in new.values()) or not isinstance(d["anchor"], dict):
+                        raise ValueError("Posizioni non valide.")
+                    self.offsets.update(new)
+                    self.anchor = d["anchor"] if self.offsets else {}      # arrivato dopo Riordina: non vale piu'
+                    if not new:                              # solo un promemoria: la pagina non deve ridisegnare
+                        self.rev -= 1
                 elif i in self.nodes:
                     old = self.offsets.get(i, [0, 0])        # due soli numeri: mappa vecchia, spostano tutto il ramo
                     self.offsets[i] = [round(float(d["dx"])), round(float(d["dy"]))] + list(old[-2:])
@@ -2783,7 +2792,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.26">MappaLAN</h1>
+ <h1 title="Versione 3.27">MappaLAN</h1>
  <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -3097,6 +3106,25 @@ function layout(){
  $("#tidy").hidden=!Object.keys(S.offsets).length;
 }
 const shiftOf=id=>{const o=S.offsets[id]||[0,0,0,0];return o.length===4?o:[0,0,o[0],o[1]]};
+/* Chi ha sistemato gli switch a mano li ritrova dove li ha messi anche se se ne aggiunge o toglie uno, o se cambia la radice: gli
+   spostamenti valgono rispetto alla disposizione automatica, quindi quando questa cambia si ricalcolano. held: dove stanno ora */
+let held=null,heldSent="";
+const shape=()=>JSON.stringify([S.root,[...N.values()].filter(isBox).map(n=>{const p=parent.get(n.id);return[n.id,p?.id||"",p?.pp??""]}).sort((a,b)=>a[0]<b[0]?-1:1)]);
+function keep(){
+ if(!Object.keys(S.offsets).length){held=null;heldSent="";S.anchor={};return}
+ const sig=shape(),old=held?.cid===S.cid?held:S.anchor?.at?S.anchor:null,map={};
+ if(old&&old.sig!==sig){const v=[showHosts,flip];showHosts=old.hosts;flip=new Set(old.flip);layout();
+  const put=(id,x,cy)=>{const p=pos.get(id),o=shiftOf(id);S.offsets[id]=map[id]=[o[0]+x-p.x,o[1]+cy-p.cy,o[2],o[3]].map(Math.round)},was=new Set(old.on),boxes=[...N.values()].filter(n=>isBox(n)&&pos.has(n.id)).map(n=>n.id),depth=id=>{let k=0;for(let p=parent.get(id);p;p=parent.get(p.id))k++;return k};
+  for(const id of boxes)if(was.has(id)&&old.at[id])put(id,...old.at[id]);
+  layout();
+  /* i nuovi: dove stavano, se erano gia' stati sulla mappa, altrimenti accanto allo switch a cui sono collegati; poi nel posto libero piu' vicino */
+  for(const id of boxes.filter(k=>!was.has(k)).sort((a,b)=>depth(a)-depth(b))){let p=parent.get(id);while(p&&!isBox(N.get(p.id)))p=parent.get(p.id);const q=p&&pos.get(p.id),s=pos.get(id);
+   if(old.at[id])put(id,...old.at[id]);else if(q)put(id,q.x+q.w+GAP,q.cy);else put(id,s.x,s.cy);
+   layout();const d=settle(id),t=pos.get(id);if(d[0]||d[1]){put(id,t.x+d[0],t.cy+d[1]);layout()}}
+  [showHosts,flip]=v;layout()}
+ const at={...old?.at},on=[];for(const[id,p]of pos)if(isBox(N.get(id))){const w=at[id];if(!w||Math.abs(w[0]-p.x)>1.5||Math.abs(w[1]-p.cy)>1.5)at[id]=[Math.round(p.x),Math.round(p.cy)];on.push(id)} /* scarti di arrotondamento: non si sommano */
+ held={cid:S.cid,sig,hosts:showHosts,flip:[...flip],on,at};const t=JSON.stringify(held);
+ if(t!==heldSent||Object.keys(map).length){heldSent=t;run(api("offsets",{map,anchor:held}))}}
 function shift(id,dx,dy){const p=pos.get(id);if(!p)return;p.x+=dx;p.cy+=dy;layout.vis(id).forEach(k=>shift(k,dx,dy))}
 const ICON={host:"M2 3h12v8H2zM6 13h4",printer:"M4 6V2h8v4M2 6h12v6H2zM5 10h6v4H5z",phone:"M5 1h6v14H5zM7 12.5h2",router:"M8 1.5a6.5 6.5 0 1 0 .01 0M4.5 8h7M8 4.5v7",ap:"M8 9v5M5 7a4 4 0 0 1 6 0M2.5 4.5a8 8 0 0 1 11 0",hub:"M1.5 5h13v6h-13zM4 8h1M7.5 8h1M11 8h1",switch:"M1.5 5h13v6h-13zM4 8h1M7.5 8h1M11 8h1",cloud:"M8 1.5a6.5 6.5 0 1 0 .01 0M6 6.2c0-2.6 4-2.6 4 0 0 1.6-2 1.6-2 3M8 11.4v.4"};
 function traf(l,from){const e=[[l.a,l.ap],[l.b,l.bp]];if(from===l.b)e.reverse();for(const[i,p]of e){if(p==null)continue;const t=S.traffic[i+"|"+p];if(t)return{t:from&&i!==from?[t[1],t[0]]:t,p:portOf(N.get(i),p)}}}
@@ -3181,13 +3209,13 @@ map.addEventListener("pointermove",e=>{if(!ptr.has(e.pointerId))return;const old
  ptr.set(e.pointerId,[e.clientX,e.clientY]);if(!grab)return;const dx=e.clientX-grab.x,dy=e.clientY-grab.y;if(!grab.moved&&Math.hypot(dx,dy)<5)return;grab.moved=true;closePop();
  if(grab.id&&grab.id!=="?"){dragging=grab.id;const nx=dx/view.k,ny=dy/view.k;carry(grab.id,nx-grab.dx,ny-grab.dy);grab.dx=nx;grab.dy=ny;later??=requestAnimationFrame(()=>{later=null;if(dragging)draw()})}else{map.classList.add("pan");view.x=grab.vx+dx;view.y=grab.vy+dy;move()}});
 function drop(e){ptr.delete(e.pointerId);map.classList.remove("pan");const g=grab;grab=null;dragging=false;if(later){cancelAnimationFrame(later);later=null}if(!g)return;if(e.type==="pointercancel"){if(g.moved){layout();draw()}return}
- if(g.moved){if(g.id&&g.id!=="?"){const o=shiftOf(g.id),q=settle(g.id),v=[o[0]+g.dx+q[0],o[1]+g.dy+q[1],o[2],o[3]].map(Math.round);S.offsets[g.id]=v;layout();draw();run(api("offsets",{id:g.id,dx:v[0],dy:v[1]}))}return}
+ if(g.moved){if(g.id&&g.id!=="?"){const o=shiftOf(g.id),q=settle(g.id),v=[o[0]+g.dx+q[0],o[1]+g.dy+q[1],o[2],o[3]].map(Math.round);S.offsets[g.id]=v;const h=held?.at[g.id];if(h){h[0]+=g.dx+q[0];h[1]+=g.dy+q[1]}layout();draw();run(api("offsets",{id:g.id,dx:v[0],dy:v[1]}).then(keep))}return}
  if(g.port)return openPop(g.port,e.clientX,e.clientY);closePop();
  if(g.fold)fold(g.fold);else if(g.id)press(g.id);else{sel=null;draw();details()}}
 map.addEventListener("pointerup",drop);map.addEventListener("pointercancel",drop);
 map.addEventListener("wheel",e=>{e.preventDefault();closePop();const r=map.getBoundingClientRect();zoom(Math.exp(-e.deltaY*(e.deltaMode?.03:.0015)),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 map.addEventListener("keydown",e=>{const id=e.target.closest("[data-id]")?.dataset.id;if(id&&(e.key==="Enter"||e.key===" ")){e.preventDefault();press(id)}});
-function fold(id){const a=pos.get(id),x=a.x,y=a.cy;turn(id);layout();const b=pos.get(id);view.x+=(x-b.x)*view.k;view.y+=(y-b.cy)*view.k;draw()} /* lo switch cliccato resta fermo sullo schermo */
+function fold(id){const a=pos.get(id),x=a.x,y=a.cy;turn(id);layout();const b=pos.get(id);view.x+=(x-b.x)*view.k;view.y+=(y-b.cy)*view.k;draw();keep()} /* lo switch cliccato resta fermo sullo schermo */
 
 /* ---------- VLAN di una porta ---------- */
 function vlanBox(n,p){const box=el("div",{className:"vlans"}),group=p.lag&&!p.tag&&!p.untag?n.ports.find(q=>q.i===p.lag):null,q=group||p;
@@ -3385,7 +3413,7 @@ function drawTab(){const ip=$("#tSw").value,q=$("#tQ").value.trim().toLowerCase(
  $("#tList").replaceChildren(l.length?el("table",{},el("thead",{},el("tr",{},...["Switch","Porta fisica","MAC","VLAN","IP","Nome","Produttore"].map(t=>el("th",{textContent:t})))),el("tbody",{},...l.slice(0,max).map(x=>el("tr",{className:"go",on:{click:()=>{if(x.id&&N.has(x.id)){$("#dTab").close();pick(x.id,true)}}}},el("td",{textContent:x.sw}),el("td",{},el("b",{textContent:x.port})),el("td",{className:"mono",textContent:x.mac}),el("td",{textContent:x.vlan??""}),el("td",{textContent:x.ip}),el("td",{textContent:x.name+(x.isw?" (switch)":"")}),el("td",{textContent:x.vendor}))))):el("p",{className:"sub",textContent:rows.length?"Nessuna riga corrisponde al filtro.":"Nessun dato."}))}
 $("#tSw").onchange=$("#tQ").oninput=drawTab;$("#tNo").onclick=()=>$("#dTab").close();$("#tCsv").onclick=()=>save("/api/tabella.csv","tabella_mac.csv");
 $("#fit").onclick=fit;$("#zin").onclick=()=>zoom(1.3);$("#zout").onclick=()=>zoom(1/1.3);
-$("#tHost").onclick=()=>{setHosts(!layout.full());layout();draw();fit()};
+$("#tHost").onclick=()=>{setHosts(!layout.full());layout();draw();fit();keep()};
 $("#tTraf").onclick=()=>{showTraffic=!showTraffic;store.set("traffic",showTraffic?"1":"0");$("#tTraf").setAttribute("aria-pressed",showTraffic);layout();draw()};
 $("#tidy").onclick=()=>run(api("offsets",{reset:true}).then(fit));
 $("#theme").onclick=()=>{const t=document.documentElement.dataset.theme==="dark"?"light":"dark";document.documentElement.dataset.theme=t;store.set("theme",t)};
@@ -3424,7 +3452,7 @@ let timer,busy=null;
 function tick(){return busy=(busy||Promise.resolve()).then(load)}
 async function load(){clearTimeout(timer);try{const r=await fetch("/api/state?rev="+S.rev);if(r.status===403)throw 403;if(!r.ok)throw 0;const d=await r.json(),fresh=!!d.nodes||JSON.stringify([d.stp,d.oper])!==JSON.stringify([S.stp,S.oper]);if(tick.off){tick.off=false;note=""}
   const news=S.loaded&&d.cid===S.cid&&d.found_at&&d.found_at!==S.found_at&&!d.scan.error;Object.assign(S,d);S.loaded=true;if(news)openPick();if(moves.cid!==S.cid){moves.cid=S.cid;mvSeen=null}$("#bCli").hidden=!S.opened;$("#bCli").textContent=S.client||"Mappa precedente";if(!S.opened&&!dc.open)openCli();
-  if(!dragging){if(fresh){if(!fitted&&S.nodes.length>250){showHosts=false;flip.clear()}layout();search()}
+  if(!dragging){if(fresh){if(!fitted&&S.nodes.length>250){showHosts=false;flip.clear()}layout();keep();search()}
    draw();if(!fitted&&S.nodes.length){fitted=true;fit()}}
   if(sel&&!N.has(sel))sel=null;
   drawBig();
