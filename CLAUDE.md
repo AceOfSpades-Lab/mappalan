@@ -12,7 +12,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 - `sorgenti/page.html`: interfaccia (JavaScript e SVG senza librerie). Riporta "Versione X.Y".
 - `sorgenti/avvia.tpl`: modello di `avvia.ps1`. `sorgenti/oui.b85`: produttori dei MAC, compressi.
 - `mappalan.py` e `avvia.ps1` sono **generati** da `python build.py`: non modificarli a mano.
-- `prove/`: prove. `prove/rete_demo.py` contiene la rete inventata e avvia il programma su di essa; `prove/immagini.py` ne ricava le immagini del README.
+- `prove/`: prove. `prove/rete_demo.py` contiene la rete inventata e avvia il programma su di essa; `prove/immagini.py` ne ricava le immagini del README e `prove/filmati.py` i filmati GIF (serve `pip install pillow`; le GIF si vedono direttamente nella pagina di GitHub, gli MP4 no).
 
 ## Regole dell'utente
 

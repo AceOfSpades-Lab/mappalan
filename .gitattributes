@@ -1,3 +1,4 @@
 # sempre LF anche su Windows: l'impronta in avvia.ps1 e' calcolata sui byte esatti di mappalan.py
 * text=auto eol=lf
 *.png binary
+*.gif binary
