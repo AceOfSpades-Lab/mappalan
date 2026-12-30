@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.29"
+VERSION = "3.30"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -1426,9 +1426,11 @@ def vendor(mac):
 # chi produce quasi solo apparati di rete, chi produce anche altro, chi produce macchine virtuali
 NETGEAR = re.compile(r"aruba|cisco(?!-linksys)|mikrotik|h3c|extreme net|allied tele|juniper|brocade|foundry|enterasys|"
                      r"edge-?core|accton|moxa|hirschmann|westermo|ruijie|arista|netgear|zyxel|d-link|3com|procurve|"
-                     r"planet$|lancom|nortel|alcatel-lucent ent|digital data comm|trendnet|avaya|force10", re.I)
+                     r"planet$|lancom|nortel|alcatel-lucent ent|digital data comm|trendnet|avaya|force10|^fs com|smc networks|"
+                     r"levelone|alaxala|raisecom|^black box|microsens|repotec|centec|^belden|harting", re.I)
 MAYBE = re.compile(r"hewlett|hpn supply|^dell|tp-link|ubiquiti|huawei$|linksys|tenda|edimax|engenius|grandstream|"
-                   r"cambium|ruckus|teltonika|siemens|phoenix contact|fortinet|sophos", re.I)
+                   r"cambium|ruckus|teltonika|siemens|phoenix contact|fortinet|sophos|"
+                   r"cudy|mercusys|draytek|luxul|snapav|^zte$|alcatel-lucent", re.I)
 VIRTUAL = re.compile(r"vmware|xensource|proxmox|parallels|nutanix|pcs systemtechnik", re.I)
 IS_SWITCH = re.compile(r"\bswitch(es)?\b|procurve|officeconnect|jetstream|easy smart|smart managed|web smart|prosafe|"
                        r"catalyst|edgeswitch|\bswos\b|arubaos-s|web management.{0,20}(gs|ds|tl)-?\d{3}|comware|"
@@ -1525,6 +1527,18 @@ def inspect_host(ip, snmp_port=161):
     return out
 
 
+def makes_switches(n, known_oui):
+    """Vero se il MAC e' di chi produce switch, o ha il prefisso di uno switch gia' riconosciuto. Chi risponde a SNMP
+    come switch lo e' di sicuro."""
+    if n["type"] == "switch":
+        return True
+    mac = n["macs"][0] if n["macs"] else ""
+    v = vendor(mac)
+    if not v or VIRTUAL.search(v) or v.startswith("MAC privato"):
+        return False
+    return bool(NETGEAR.search(v) or MAYBE.search(v) or mac[:8] in known_oui)
+
+
 def judge(n, x, nets, known_oui):
     """Punteggio e motivi: quanto e' credibile che il dispositivo n sia uno switch con SNMP spento."""
     score, why, mac = 0, [], n["macs"][0] if n["macs"] else ""
@@ -1553,6 +1567,8 @@ def judge(n, x, nets, known_oui):
         add(-35, "")
     if re.search(r"(^|[^a-z])(sw|switch)([^a-z]|$)", n["name"], re.I):
         add(20, "il nome fa pensare a uno switch: " + n["name"])
+    elif re.search(r"(^|[^a-z])(esxi?|vcenter|idrac|ilo|srv|server|nas)(\d|[^a-z]|$)", n["name"], re.I):
+        add(-60, "")
     net = n["ip"].rsplit(".", 1)[0] if n["ip"] else ""
     if net in nets:
         sw, others = nets[net]
@@ -1600,7 +1616,8 @@ def find_hidden(nodes, links, inspect, each):
     todo = {i for v in kids.values() for i in v}
     todo |= {n["id"] for n in nodes.values() if not n["snmp"] and n["type"] != "hub" and n["ip"] and
              (n["ip"].rsplit(".", 1)[0] in small or n["type"] == "switch")}
-    todo = [i for i in todo if not nodes[i].get("me")]
+    # l'indirizzo si propone solo se il MAC e' di un produttore di switch: mai un server VMware, un PC o un NAS
+    todo = [i for i in todo if not nodes[i].get("me") and makes_switches(nodes[i], known)]
     # prima i piu' promettenti: la verifica diretta si ferma a 300 dispositivi
     todo.sort(key=lambda i: (-judge(nodes[i], None, nets, known)[0], i))
     ask = [i for i in todo if nodes[i]["ip"] and nodes[i]["type"] not in ("phone", "printer")][:300]
