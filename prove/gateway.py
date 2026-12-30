@@ -65,11 +65,20 @@ a = rete(PORTE + [("sw-core", x, 1) for x in (90, 70, 68)], gemello(["38:c0:ea:1
 a = rete(PORTE + [("sw-core", 90, 1)], gemello(["38:c0:ea:11:22:0e"])); dico("numero diverso: nessuna riserva", riserva(a), None)
 a = rete(PORTE + [("sw-core", 90, 1), ("sw-core", 70, 1)], gemello(["38:c0:ea:11:22:0e", "38:c0:ea:11:22:3f"])); dico("MAC lontani fra loro: nessuna riserva", riserva(a), None)
 a = rete(PORTE + [("sw-core", 90, 1), ("sw-core", 70, 1)], gemello(["00:1b:21:11:22:0e", "00:1b:21:11:22:0f"])); dico("altro produttore: nessuna riserva", riserva(a), None)
+def ignoti(d):                                  # MAC fisici con un prefisso che l'elenco dei produttori non conosce
+    gemello(["fc:ff:ff:11:22:0e", "fc:ff:ff:11:22:0f"])(d)
+    for k, x in (("fw-porta4", "fc:ff:ff:44:55:33"), ("fw-porta5", "fc:ff:ff:44:55:34")): d.h[k] = (d.h[k][0], x)
+a = rete(PORTE + [("sw-core", 90, 1), ("sw-core", 70, 1)], ignoti)
+dico("HA: produttore dei MAC fisici non noto", (ordina(riserva(a)), porte(a)), (["C22", "D18"], [("sw-core", x) for x in ("D20", "D22", "D24")]))
+def uno(d): ignoti(d); d.h["fw-porta5"] = ("", "00:1b:21:44:55:34")
+a = rete(PORTE + [("sw-core", 90, 1), ("sw-core", 70, 1)], uno); dico("un solo apparato sconosciuto sulla porta: resta a parte", (riserva(a), len(porte(a))), (None, 3))
 a = rete(PORTE + [("sw-core", 90, 1), ("sw-magazzino", 3, 1)], gemello(["38:c0:ea:11:22:0e", "38:c0:ea:11:22:0f"])); HA = a
 dico("HA: riserva su un altro switch", [len([l for l in a.links if n["id"] in (l["a"], l["b"])]) for n in a.nodes.values() if n.get("standby")], [2])
 nd = {"s": dict(id="s", type="switch", snmp=True, macs=["02:00:00:00:00:01"], ips=[], ports=[dict(i=k, heard=v, type=6, logical=False, lag=None, untag=v, tag="", pvid=None, quiet=False, oper=1, admin=1, stp=5) for k, v in ((1, "10"), (2, "20"), (3, "10"), (4, "99"))])}
 for i, x in (("g", "00:09:0f:09:05:01"), ("h", "00:09:0f:09:05:02"), ("p", "38:c0:ea:11:22:0e"), ("q", "38:c0:ea:11:22:0f")): nd[i] = dict(id=i, type="host", snmp=False, macs=[x], ips=[], name="", ports=[])
 import copy
+n2 = copy.deepcopy(nd); n2["h"]["ips"] = ["192.168.10.1"]; ls = [dict(a="s", ap=k + 1, b=i, bp=None, via="mac", approx=False) for k, i in enumerate("ghpq")]
+m.mark_gateway(n2, ls, "192.168.10.1", "00:09:0f:09:05:01"); dico("MAC vicino con lo stesso IP del gateway: e' il gateway", "h" in n2, False)
 for v, atteso in (("99", False), ("20", True)):
     n2 = copy.deepcopy(nd); n2["s"]["ports"][3]["heard"] = v; ls = [dict(a="s", ap=k + 1, b=i, bp=None, via="mac", approx=False) for k, i in enumerate("ghpq")]
     m.mark_gateway(n2, ls, "192.168.10.1", "00:09:0f:09:05:01"); dico("VLAN uguali" if atteso else "VLAN diverse: nessuna riserva", any(n.get("standby") for n in n2.values()), atteso)

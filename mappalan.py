@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.30"
+VERSION = "3.31"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -1358,17 +1358,24 @@ def mark_gateway(nodes, links, ip, mac, reach=12):
     sure = {x for l in links if not l["approx"] for x in (l["a"], l["b"])}
     # un apparato con un proprio IP nella rete del gateway e' un altro apparato, magari comprato insieme
     free = {i for i, n in nodes.items() if i != gid and not n["snmp"] and n["type"] == "host" and i in sure and
-            n["macs"] and not any(x.startswith(lan) for x in n["ips"])}
+            n["macs"] and not any(x.startswith(lan) and x not in [ip] + main["ips"] for x in n["ips"])}
     mine = {i for i in free if any(close(m, mac) for m in nodes[i]["macs"])}
     maker = vendor(mac)
     same = {i for i in free - mine if maker and not maker.startswith("MAC privato") and vendor(first(i)) == maker}
     # Due firewall in coppia (HA) mostrano su una porta il MAC virtuale e quello fisico: sembra uno switch non gestito, ma se
     # li' c'e' solo roba dello stesso produttore, senza un IP proprio in queste reti, e' sempre il gateway
-    body = set()
+    body, other = set(), {}
     for h in [i for i, n in nodes.items() if n["type"] == "hub"]:
         near = {x for l in links if h in (l["a"], l["b"]) for x in (l["a"], l["b"])} - {h} - boxes
         if near & (mine | {gid}) and near <= mine | same | {gid}:
             body |= near & same
+        elif near & (mine | {gid}) and len(near - mine - {gid}) == 1 and near <= mine | free | {gid}:
+            other[h] = next(iter(near - mine - {gid}))
+    # l'elenco dei produttori puo' non conoscere il prefisso: MAC vicini fra loro, ognuno da solo con un MAC del gateway
+    # su porte diverse, sono comunque le interfacce fisiche del gateway
+    body |= {i for h, i in other.items() if any(j != i and close(first(i), first(j)) for j in other.values())}
+    oui = {first(i)[:8] for i in body if not int(first(i)[:2], 16) & 2}
+    same |= {i for i in free - mine if first(i)[:8] in oui}
     # le due unita' sono gemelle: l'altra ha MAC vicini fra loro, tanti quanti quelli del gateway (o i suoi fisici, se si vedono)
     counts, twins, left = {len(mine) + 1, len(body)}, [], sorted(same - body, key=lambda i: num(first(i)))
     while left:
@@ -2973,7 +2980,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.30">MappaLAN</h1>
+ <h1 title="Versione 3.31">MappaLAN</h1>
  <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
