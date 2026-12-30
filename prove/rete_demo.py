@@ -11,7 +11,8 @@ class DemoNet:
     port = 161
     vers = {}
 
-    def __init__(self):
+    def __init__(self, interfacce=()):
+        """interfacce: altre porte del firewall, come [(switch, porta, distanza dal suo MAC)]."""
         self.t0 = time.time() - 86400
         self.edges = []           # (nodo, porta, nodo, porta)
         self.sw = {}              # nome -> (ip, mac, n. porte, prefisso, lldp, descrizione, luogo)
@@ -61,6 +62,11 @@ class DemoNet:
         for k, n in enumerate(["plc-linea1", "plc-linea2", "hmi-linea1"]):
             host(n, 100 + k, "sw-produzione", 1 + k)
         host("", 0, "sw-produzione", 9)            # un apparato visto solo come MAC
+        fw = self.h["fw-gateway"][1]
+        for k, (at, port, d) in enumerate(interfacce):
+            v = int(fw.replace(":", ""), 16) + d
+            self.h["fw-porta%d" % (k + 2)] = ("", ":".join("%02x" % (v >> s & 255) for s in range(40, -1, -8)))
+            self.edges.append((at, port, "fw-porta%d" % (k + 2), 0))
         self.scanner = "pc-it"
         self.adj = collections.defaultdict(list)
         for a, ap, b, bp in self.edges:
@@ -223,6 +229,9 @@ class DemoNet:
 
     def local_arp(self):
         return {ip: m for ip, m in [v[:2] for v in self.sw.values()] + list(self.h.values()) if ip}
+
+    def gateway(self):
+        return "192.168.10.1"
 
     def local_ip(self):
         return self.h[self.scanner][0]

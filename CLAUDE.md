@@ -29,6 +29,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 11. **Programma autonomo, senza dati finti**: niente rete demo, pulsanti demo o nomi inventati in `sorgenti/`. Stanno solo in `prove/`.
 12. Riquadro **Cambi di porta** in alto a destra sulla mappa, riducibile: ogni porta di switch che si accende, si spegne o viene bloccata da STP.
 13. Ogni switch gestito si trascina da solo, con i suoi dispositivi. **Fra switch gestiti** ogni cavo, **grigio, giallo o blu**, e' a se', segue lo switch, cambia lato di attacco e non si sovrappone agli altri. **Switch non gestiti e dispositivi** restano sulla linea comune che si dirama.
+14. **Gateway**: quello impostato sul PC, riconosciuto dal MAC. Un solo dispositivo "Gateway" con un cavo per ogni porta (12 MAC prima e dopo). Lo switch a cui e' collegato e' la radice, solo alla prima mappa. Se c'e' un secondo apparato gemello (HA) si chiama "Gateway in stand-by".
 
 ## Pubblicare
 
@@ -55,10 +56,11 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 - Cambi di porta (`portlog`, `port_change`): li rileva solo il monitoraggio; la scansione lascia lo stato vecchio alle porte cambiate e sveglia il monitoraggio, cosi' nessun cambio si perde o si ripete. Prova: `cambi_porte`.
 - Percorsi dei cavi (`findRoutes`): una griglia comune a cavi grigi, gialli e blu; un punto occupato si puo' solo incrociare ad angolo retto. Mentre si trascina si rifanno solo i cavi toccati. I percorsi si riusano finche' la disposizione non cambia, ma `l` va sempre ripreso dai dati nuovi, altrimenti i cavi blu spariscono (prova: `cavi_aggiornati`). `offsets`: [x, y] dello switch, piu' [x, y] del ramo per le mappe vecchie. Prova: `connettori`.
 - Switch sistemati a mano (`keep`, `held` nella pagina, `anchor` nel programma): gli spostamenti valgono rispetto alla disposizione automatica, quindi quando si aggiunge o toglie uno switch o cambia la radice si ricalcolano, e gli altri restano fermi. Prova: `posizioni_ferme`.
+- Gateway (`mark_gateway`, `quiet_ports`): in HA l'unita' attiva usa MAC virtuali, uno per porta, e a volte anche i fisici sulla stessa porta (sembrerebbe uno switch non gestito); quella in stand-by solo i fisici. E' stand-by un gruppo dello stesso produttore, senza IP nelle stesse reti, con MAC vicini, tanti quanti quelli del gateway o i suoi fisici, e con le stesse VLAN. Dove tace si cercano porte accese e senza MAC (`quiet`) con le stesse VLAN: `guess` se il numero torna, altrimenti `maybe`. Prova: `gateway`.
 - Sicurezza della pagina: chiave nel collegamento che diventa cookie, controllo di Host e dell'intestazione `X-MappaLAN`, nessun `innerHTML`.
 
-## Stato (29 dicembre 2026)
+## Stato (30 dicembre 2026)
 
-- Pubblicata la 3.27 (gli switch sistemati a mano restano fermi se se ne aggiunge o toglie uno). Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.28 (gateway e gateway in stand-by con i loro cavi). Da confermare con una scansione vera: porte probabili dello stand-by. Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

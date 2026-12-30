@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.27"
+VERSION = "3.28"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -338,6 +338,29 @@ class RealNet:
             return "127.0.0.1"
         finally:
             s.close()
+
+    def gateway(self):
+        """IP del gateway predefinito di questo PC, per la scheda che usa la rete."""
+        me, out = self.local_ip(), []
+        try:
+            if os.path.exists("/proc/net/route"):
+                with open("/proc/net/route") as f:
+                    for r in (x.split() for x in f.read().splitlines()[1:]):
+                        if r[1] == r[7] == "00000000" and int(r[3], 16) & 2:
+                            out.append((0, int(r[6]), socket.inet_ntoa(int(r[2], 16).to_bytes(4, sys.byteorder))))
+            elif WIN:
+                txt = subprocess.run(["route", "print", "-4", "0.0.0.0"], stdout=subprocess.PIPE, timeout=15,
+                                     stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=0x08000000
+                                     ).stdout.decode(errors="replace")
+                for m in re.finditer(r"^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)\s+(\S+)\s+(\d+)\s*$", txt, re.M):
+                    out.append((m.group(2) != me, int(m.group(3)), m.group(1)))
+            else:
+                txt = subprocess.run(["netstat", "-rn"], stdout=subprocess.PIPE, timeout=15, stderr=subprocess.DEVNULL,
+                                     stdin=subprocess.DEVNULL).stdout.decode(errors="replace")
+                out += [(0, k, g) for k, g in enumerate(re.findall(r"^default\s+(\d+\.\d+\.\d+\.\d+)\s", txt, re.M))]
+        except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+            return ""
+        return min(out)[2] if out else ""
 
     def local_mac(self):
         n = uuid.getnode()
@@ -930,7 +953,8 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
         for p, v in d["fdb"].values():
             if v:
                 heard[p].add(v)
-        ports = [dict(i=i, name=f["name"] or f["descr"] or str(i), descr=f["descr"], alias=f["alias"],
+        busy = {p for p, v in d["fdb"].values()}
+        ports = [dict(i=i, name=f["name"] or f["descr"] or str(i), descr=f["descr"], alias=f["alias"], quiet=i not in busy,
                       type=f["type"], speed=f["speed"], oper=f["oper"], admin=f["admin"],
                       pvid=d["pvid"].get(i), lag=d["lag"].get(i), logical=i in d["logical"],
                       stp=d["stp"].get(i), bp=d["bports"].get(i), sp=d["stpid"].get(i), stpv=d["stp_vlans"].get(i),
@@ -1243,6 +1267,140 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
     return nodes, links
 
 
+def join_ports(nodes, links, gid, mine):
+    """Riunisce nel nodo gid i nodi "mine", altre interfacce dello stesso apparato: un cavo per ogni porta di switch."""
+    for l in links:
+        for x in ("a", "b"):
+            if l[x] in mine:
+                l[x], l["gw"] = gid, True
+    for i in mine:
+        del nodes[i]
+    # piu' interfacce sulla stessa porta fanno sembrare che ci sia in mezzo uno switch non gestito: se non c'e' altro, si toglie
+    for h in [i for i, n in nodes.items() if n["type"] == "hub"]:
+        near = [l for l in links if h in (l["a"], l["b"])]
+        ends = {(l["b"], l["bp"]) if l["a"] == h else (l["a"], l["ap"]) for l in near}
+        rest = [e for e in ends if e[0] != gid]
+        if len(rest) == 1 and len(ends) > 1:
+            links[:] = [l for l in links if l not in near] + [dict(a=rest[0][0], ap=rest[0][1], b=gid, bp=None, via="mac",
+                                                                  approx=False, gw=any(l.get("gw") for l in near))]
+            del nodes[h]
+    # un cavo per porta; per primo quello del MAC principale
+    uniq = {}
+    for l in sorted((l for l in links if gid in (l["a"], l["b"])), key=lambda l: bool(l.get("gw"))):
+        o = (l["b"], l["bp"]) if l["a"] == gid else (l["a"], l["ap"])
+        if o[0] != gid:
+            uniq.setdefault(o, dict(l, gw=True))
+    links[:] = list(uniq.values()) + [l for l in links if gid not in (l["a"], l["b"])]
+
+
+def port_vlans(nodes, links, gid):
+    """VLAN viste passare sulle porte di switch a cui e' collegato un nodo."""
+    out = set()
+    for l in links:
+        if gid in (l["a"], l["b"]):
+            o, p = (l["b"], l["bp"]) if l["a"] == gid else (l["a"], l["ap"])
+            for q in nodes[o].get("ports", ()):
+                if q["i"] == p:
+                    for a, b in re.findall(r"(\d+)(?:-(\d+))?", q["heard"]):
+                        out.update(range(int(a), int(b or a) + 1))
+    return out
+
+
+def quiet_ports(nodes, links, gid, spare):
+    """
+    Il gateway in stand-by puo' tacere su qualche porta, e allora nessuno switch ne vede il MAC. Le due unita' sono cablate
+    uguali: per ogni porta di quello attivo senza la gemella si cercano le porte accese, senza MAC e con le stesse VLAN.
+    Se sono tante quante ne mancano si collegano come probabili (guess), altrimenti restano solo elencate (maybe).
+    """
+    port = lambda s, i: next((p for p in nodes[s].get("ports", ()) if p["i"] == i), None)
+    real = lambda p: p and p["type"] in (6, 117, 62, 69) and not p["logical"] and not p["lag"]
+    vlans = lambda p: (p["untag"], p["tag"]) if p["untag"] or p["tag"] else (str(p["pvid"] or ""), "")
+    taken, use = set(), {gid: [], spare: []}
+    for l in links:
+        for me, s, i in ((l["b"], l["a"], l["ap"]), (l["a"], l["b"], l["bp"])):
+            taken.add((s, i))
+            if me in use and nodes[s]["snmp"] and real(port(s, i)):
+                use[me].append((s, vlans(port(s, i))))
+    miss = collections.Counter(v for s, v in use[gid] if any(v))
+    miss.subtract(v for s, v in use[spare])
+    where = sorted({s for u in use.values() for s, v in u})
+    maybe = []
+    for v, n in sorted(miss.items()):
+        if n < 1:
+            continue
+        found = [(s, p["i"]) for s in where for p in nodes[s]["ports"] if real(p) and p["quiet"] and p["oper"] == 1 and
+                 p["admin"] != 2 and p["stp"] != 2 and (s, p["i"]) not in taken and vlans(p) == v]
+        if len(found) == n:
+            links += [dict(a=s, ap=i, b=spare, bp=None, via="mac", approx=False, gw=True, guess=True) for s, i in found]
+        else:
+            maybe.append(dict(vlan=" + ".join(x for x in (v[0], v[1] and "tagged " + v[1]) if x), miss=n, ports=found[:12], more=len(found) > 12))
+    nodes[spare]["maybe"] = maybe
+
+
+def mark_gateway(nodes, links, ip, mac, reach=12):
+    """
+    Riunisce in un solo dispositivo "Gateway" le interfacce del gateway: il suo MAC e quelli vicini (12 prima e 12 dopo),
+    ognuno con il cavo verso la porta dove lo si vede. Un secondo apparato gemello diventa "Gateway in stand-by".
+    Restituisce lo switch a cui e' collegato, None se non si trova.
+    """
+    main = next((n for n in nodes.values() if mac and mac in n["macs"]), None)
+    if not main:
+        return None
+    main["gateway"] = True
+    gid = main["id"]
+    boxes = {i for i, n in nodes.items() if n["snmp"] and n["type"] == "switch"}
+    if gid in boxes:                                  # il gateway e' uno switch letto via SNMP: resta com'e'
+        return gid
+    num = lambda m: int(m.replace(":", ""), 16)
+    first = lambda i: nodes[i]["macs"][0]
+    close = lambda m, k: m[:8] == k[:8] and abs(num(m) - num(k)) <= reach
+    lan = tuple(x.rsplit(".", 1)[0] + "." for x in [ip] + main["ips"])
+    sure = {x for l in links if not l["approx"] for x in (l["a"], l["b"])}
+    # un apparato con un proprio IP nella rete del gateway e' un altro apparato, magari comprato insieme
+    free = {i for i, n in nodes.items() if i != gid and not n["snmp"] and n["type"] == "host" and i in sure and
+            n["macs"] and not any(x.startswith(lan) for x in n["ips"])}
+    mine = {i for i in free if any(close(m, mac) for m in nodes[i]["macs"])}
+    maker = vendor(mac)
+    same = {i for i in free - mine if maker and not maker.startswith("MAC privato") and vendor(first(i)) == maker}
+    # Due firewall in coppia (HA) mostrano su una porta il MAC virtuale e quello fisico: sembra uno switch non gestito, ma se
+    # li' c'e' solo roba dello stesso produttore, senza un IP proprio in queste reti, e' sempre il gateway
+    body = set()
+    for h in [i for i, n in nodes.items() if n["type"] == "hub"]:
+        near = {x for l in links if h in (l["a"], l["b"]) for x in (l["a"], l["b"])} - {h} - boxes
+        if near & (mine | {gid}) and near <= mine | same | {gid}:
+            body |= near & same
+    # le due unita' sono gemelle: l'altra ha MAC vicini fra loro, tanti quanti quelli del gateway (o i suoi fisici, se si vedono)
+    counts, twins, left = {len(mine) + 1, len(body)}, [], sorted(same - body, key=lambda i: num(first(i)))
+    while left:
+        g = [i for i in left if close(first(i), first(left[0]))]
+        left = [i for i in left if i not in g]
+        if len(g) > 1 and len(g) in counts:
+            twins.append(g)
+    order = sorted(mine, key=lambda i: num(first(i))) + sorted(body, key=lambda i: num(first(i)))
+    main.update(type="router", name="Gateway", ip=ip, macs=main["macs"] + [m for i in order for m in nodes[i]["macs"]],
+                ips=list(dict.fromkeys([ip] + main["ips"] + [x for i in order for x in nodes[i]["ips"]])))
+    join_ports(nodes, links, gid, mine | body)
+    # ... e porta le stesse VLAN. Se i gruppi possibili sono piu' d'uno non si tira a indovinare
+    vl = port_vlans(nodes, links, gid)
+    twins = [g for g in twins if set().union(*(port_vlans(nodes, links, i) for i in g)) <= vl]
+    if len(twins) == 1:
+        g = twins[0]
+        nodes[g[0]].update(type="router", name="Gateway in stand-by", gateway=True, standby=True,
+                           macs=[m for i in g for m in nodes[i]["macs"]], ips=[x for i in g for x in nodes[i]["ips"]])
+        join_ports(nodes, links, g[0], set(g[1:]))
+        quiet_ports(nodes, links, gid, g[0])
+    adj = collections.defaultdict(list)
+    for l in links:
+        adj[l["a"]].append(l["b"])
+        adj[l["b"]].append(l["a"])
+    q = [gid]
+    for x in q:
+        if x in boxes:
+            return x
+        q += [y for y in adj[x] if y not in q]
+    return None
+
+
 # ============================================================ switch senza SNMP: ricerca dell'IP probabile
 
 _vendors = {}
@@ -1525,7 +1683,7 @@ def pick_root(nodes, links):
     for l in links:
         if (l["a"], l["ap"]) in stop or (l["b"], l["bp"]) in stop:
             continue                                  # cavo di riserva: non conta come percorso
-        if l.get("second"):
+        if l.get("second") or l.get("gw"):
             continue
         adj[l["a"]].add(l["b"])
         adj[l["b"]].add(l["a"])
@@ -1787,7 +1945,7 @@ class App:
     def attached(self, i, p):
         """Chi risulta collegato a una porta secondo la mappa."""
         out = [self.title(o) for l in self.links for x, q, o in ((l["a"], l["ap"], l["b"]), (l["b"], l["bp"], l["a"]))
-               if x == i and q is not None and q in (p["i"], p.get("lag")) and not l["approx"] and o in self.nodes]
+               if x == i and q is not None and q in (p["i"], p.get("lag")) and not l["approx"] and not l.get("guess") and o in self.nodes]
         return ", ".join(out[:2]) + (" e altri %d" % (len(out) - 2) if len(out) > 2 else "")
 
     def port_change(self, kind, i, p, now):
@@ -1931,7 +2089,9 @@ class App:
             raise ValueError("Nessuno degli switch scelti risponde a SNMP.")
         silent = [ip for ip in chosen if not any(ip in d["ips"] for d in devs)]
         empty = [d["name"] or d["ip"] for d in devs if d["switch"] and not d["fdb"]]
-        arp = net.local_arp()                               # serve solo a dare un IP ai MAC
+        arp = net.local_arp()                               # serve solo a dare un IP ai MAC, e a riconoscere il gateway
+        gate = net.gateway()
+        gmac = arp.get(gate)
         for d in devs:
             arp.update(d["arp"])
         me, mymac = net.local_ip(), net.local_mac()
@@ -1949,6 +2109,8 @@ class App:
             skip = self._confirm(epoch, net, doubts, dict(hits))
             nodes, links = build_topology(copy.deepcopy(devs), arp, alive, names, me, mymac, others, skip)
 
+        top = mark_gateway(nodes, links, gate, gmac)
+
         def look(ip):
             try:
                 return net.inspect(ip)
@@ -1963,6 +2125,8 @@ class App:
             if epoch != self.epoch:
                 return
             self.apply(nodes, links)
+            if top and not self.last_scan and not self.root_choice:      # prima mappa: la radice e' lo switch del gateway
+                self.root_choice = top
             self.last_scan = time.time()
             self.nostp = set()
             warn = []
@@ -2130,7 +2294,7 @@ class App:
     def _place(i, links):
         for l in links:
             for x, y, p in ((l["a"], l["b"], l["bp"]), (l["b"], l["a"], l["ap"])):
-                if x == i and p is not None and not l["approx"]:
+                if x == i and p is not None and not l["approx"] and not l.get("guess"):
                     return y, p
         return None
 
@@ -2381,7 +2545,7 @@ class App:
                     for x, y, p in ((l["a"], l["b"], l["bp"]), (l["b"], l["a"], l["ap"])):
                         if x == i and (n["type"] not in ("switch", "hub") or self.nodes.get(y, {}).get("type") in ("switch", "hub")):
                             pn = next((q["name"] for q in self.nodes.get(y, {}).get("ports", []) if q["i"] == p), "")
-                            rows.append((self.title(y), pn, "no" if l["approx"] else "sì"))
+                            rows.append((self.title(y), pn, "no" if l["approx"] or l.get("guess") else "sì"))
                 for to, port, sure in rows or [("", "", "")]:
                     w.writerow(map(safe, [self.title(i), kinds.get(n["type"], n["type"]), " ".join(n["ips"]),
                                           " ".join(n["macs"][:1]), vendor(n["macs"][0] if n["macs"] else ""), states.get(self.status.get(i, {}).get("s"), ""),
@@ -2699,9 +2863,9 @@ PAGE = r"""<!DOCTYPE html>
 <link rel="icon" href="data:,">
 <style>
 :root{--bg:#eef1f3;--surface:#fbfcfc;--ink:#18222b;--soft:#5a6873;--line:#cbd3d9;--wire:#8d9ba6;--accent:#175fa8;
---up:#1c8f58;--down:#cf3329;--mute:#93a0aa;--warn:#c27608;--case:#26323c;--case-ink:#f1f5f7;--led-off:#5b6b78;--slot:#33424f;--block:#f2a52c;--stp:#9a5f00;--hit:#ffd84d;--on-port:#fff;color-scheme:light}
+--up:#1c8f58;--down:#cf3329;--mute:#93a0aa;--warn:#c27608;--case:#26323c;--case-ink:#f1f5f7;--led-off:#5b6b78;--slot:#33424f;--block:#f2a52c;--stp:#9a5f00;--hit:#ffd84d;--on-port:#fff;--gate:#1b5286;--spare:#5b7289;color-scheme:light}
 :root[data-theme=dark]{--bg:#12181d;--surface:#1a2229;--ink:#e6ecf0;--soft:#97a6b1;--line:#303c46;--wire:#5d6d79;--accent:#74b3f0;
---up:#3fbf80;--down:#f0675d;--mute:#71808b;--warn:#e5a13b;--case:#2b3842;--case-ink:#eef3f6;--led-off:#5a6a76;--slot:#36454f;--block:#f2a52c;--stp:#f2b54c;--hit:#8a6d00;--on-port:#0c1a13;color-scheme:dark}
+--up:#3fbf80;--down:#f0675d;--mute:#71808b;--warn:#e5a13b;--case:#2b3842;--case-ink:#eef3f6;--led-off:#5a6a76;--slot:#36454f;--block:#f2a52c;--stp:#f2b54c;--hit:#8a6d00;--on-port:#0c1a13;--gate:#1f5c94;--spare:#4c6175;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{display:grid;grid-template:auto auto 1fr/1fr 380px;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
@@ -2792,7 +2956,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.27">MappaLAN</h1>
+ <h1 title="Versione 3.28">MappaLAN</h1>
  <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -2881,7 +3045,7 @@ async function api(cmd,d={}){const r=await fetch("/api/"+cmd,{method:"POST",head
 function run(p){p.catch(e=>notice(e.message))}
 let note="";function notice(m){note=m;bar();clearTimeout(notice.t);notice.t=setTimeout(()=>{note="";bar()},6000)}
 const title=n=>n.label||n.name||n.ip||n.macs[0]||n.id;
-const short=s=>String(s).replace(/Bridge-Aggregation/i,"BAGG").replace(/TenGigabitEthernet/i,"Te").replace(/TwentyFiveGigE/i,"Twe").replace(/GigabitEthernet/i,"Gi").replace(/FastEthernet/i,"Fa").replace(/Port-channel/i,"Po").replace(/^ethernet\s*/i,"Eth");
+const short=s=>String(s).replace(/Bridge-Aggregation/i,"BAGG").replace(/TenGigabitEthernet/i,"Te").replace(/TwentyFiveGigE/i,"Twe").replace(/TGigaEthernet/i,"Te").replace(/Giga(bit)?Ethernet/i,"Gi").replace(/FastEthernet/i,"Fa").replace(/Port-channel/i,"Po").replace(/^ethernet\s*/i,"Eth");
 const cut=(s,n)=>s.length>n?s.slice(0,n-1)+"…":s;
 const portOf=(n,i)=>n&&i!=null&&n.ports.find(p=>p.i===i);
 const pname=(n,i)=>{const p=portOf(n,i);return p?short(p.name):i==null?"":String(i)};
@@ -2901,7 +3065,9 @@ const operOf=(id,p)=>S.oper[id]?.[p.i]??p.oper;
 /* ---------- mappa: disposizione ad albero, da sinistra a destra ---------- */
 const mctx=document.createElement("canvas").getContext("2d");
 const tw=(s,b)=>{mctx.font=(b?"600 ":"")+"13px 'Segoe UI',system-ui,-apple-system,Roboto,sans-serif";return mctx.measureText(s).width};
-const isBox=n=>n.type==="switch"&&n.snmp;
+const isSw=n=>n.type==="switch"&&n.snmp;
+const isGate=n=>!!n.gateway&&!isSw(n);        /* il gateway: un riquadro come gli switch gestiti, con un cavo per ogni sua porta */
+const isBox=n=>isSw(n)||isGate(n);
 /* Modulo o unità di appartenenza, ricavati dal nome della porta: A1, 1/A1, 1/24, Gi1/0/24, ge-0/0/1, "Unit: 1 Slot: 0 Port: 1" */
 function portKey(name){const s=String(name).trim();let m;
  if(m=/unit\D*(\d+)\D+slot\D*(\d+)\D+port\D*(\d+)/i.exec(s))return{g:m[1],sub:m[2],n:+m[3],k:"tre"};
@@ -2937,13 +3103,14 @@ const partName=(x,g)=>g===""?"Altre porte":(x.kind==="stack"?"Unità ":"Modulo "
 const partsText=x=>{const g=x.groups.map(q=>q.g).filter(Boolean),u=new Set(g.map(q=>q.split("/")[0])).size,m=g.filter(q=>/[A-Z]$/.test(q)).length;
  return !x.kind?"":x.kind==="stack"||g.some(q=>q.includes("/"))&&u>1?`stack di ${u}`+(x.kind==="mod"?`, ${m} moduli`:""):`${m||x.count} moduli`};
 /* disegno del frontale: un pannello per unità (in colonna) o per modulo (su due colonne) */
-function plate(n){if(n._plate&&n._plate.t===title(n))return n._plate;const x=parts(n),P=9,sub=[n.ip,partsText(x)].filter(Boolean).join(" · "),head=Math.max(150,tw(cut(title(n),30),1)+42,tw(sub)+24);
+function plate(n){if(n._plate&&n._plate.t===title(n)&&!isGate(n))return n._plate;const x=parts(n),P=9,sub=[n.ip,isGate(n)?gateText(n):n.gateway?"gateway":"",partsText(x)].filter(Boolean).join(" · "),head=Math.max(150,tw(cut(title(n),30),1)+42,tw(sub)+24);
  const lw=x.kind?Math.max(...x.groups.map(g=>tw(g.g||"…",1)))+12:0,cols=x.kind==="mod"&&x.groups.length>2?2:1;
  const panels=x.groups.map(g=>({g:g.g,leds:g.ports.map(q=>({p:q.p,x:q.x,y:q.y})),w:g.w,two:g.two}));
  const pw=Math.max(...panels.map(q=>q.w),0)+(x.kind?lw+7:0),ph=x.kind?25:0;
  panels.forEach((q,i)=>{q.x=(x.kind?7:11)+(i%cols)*(pw+4);q.y=x.kind?43+Math.floor(i/cols)*(ph+4):45});
  const rows=Math.ceil(panels.length/cols),c=x.groups[0]?.ports.length||0;
- return n._plate={t:title(n),kind:x.kind,sub,lw,pw,ph,panels,w:Math.max(head,x.kind?cols*(pw+4)+10:pw+22),h:x.kind?43+rows*(ph+4)+3:c?(c>8?74:64):46}}
+ return n._plate={t:title(n),kind:x.kind,sub,lw,pw,ph,panels,w:Math.max(head,x.kind?cols*(pw+4)+10:pw+22),h:isGate(n)?Math.max(46,gateLinks(n)*17+18):x.kind?43+rows*(ph+4)+3:c?(c>8?74:64):46}}
+const gateLinks=n=>S.links.filter(l=>l.a===n.id||l.b===n.id).length,gateText=n=>{const g=S.links.filter(l=>l.guess&&(l.a===n.id||l.b===n.id)).length,k=gateLinks(n)-g;return(k===1?"1 porta":k+" porte")+(g?" + "+g+(g===1?" probabile":" probabili"):"")};
 /* IP probabili di uno switch non gestito, in forma breve per la mappa */
 const guessText=n=>{const g=(n.type==="hub"&&n.guess||[]).filter(x=>x.ip),top=g.filter(x=>x.level!=="possibile"),u=top.length?top:g;return u.length?(u[0].level==="molto probabile"?"probabile ":"forse ")+u.slice(0,2).map(x=>x.ip).join(" o ")+(u.length>2?" +"+(u.length-2):""):""};
 /* fumetto sopra lo switch: ogni porta bloccata da Spanning Tree e dove arriva */
@@ -2960,7 +3127,7 @@ const blockedOf=n=>n.ports.filter(p=>!p.logical&&!inLag(n,p.i)&&blockedPort(n.id
 function balloon(n){const all=blockedOf(n);if(!all.length)return null;const rows=all.map(p=>({i:p.i,lag:p.lag,port:short(p.name),to:" → "+farOf(n,p)})),head=all.length>1?all.length+" porte bloccate da STP":"1 porta bloccata da STP";
  return{rows,head,w:Math.max(tw(head,1),...rows.map(q=>tw(q.port+q.to,1)))*.93+20,h:(rows.length+1)*16+14}}
 /* secondi percorsi non bloccati da questo lato: sotto lo switch, la propria porta e dove arriva */
-function tagsOf(n){return extra.filter(l=>l.a===n.id&&!blockedPort(n.id,l.ap)||l.b===n.id&&!blockedPort(n.id,l.bp)).map(l=>{const me=l.a===n.id,mp=me?l.ap:l.bp,o=N.get(me?l.b:l.a),op=me?l.bp:l.ap;
+function tagsOf(n){return extra.filter(l=>!l.gw).filter(l=>l.a===n.id&&!blockedPort(n.id,l.ap)||l.b===n.id&&!blockedPort(n.id,l.bp)).map(l=>{const me=l.a===n.id,mp=me?l.ap:l.bp,o=N.get(me?l.b:l.a),op=me?l.bp:l.ap;
   const port=pname(n,mp)||"porta non nota",far=pname(o,op),st=blockedPort(n.id,mp)?"bloccata da STP":blockedPort(o.id,op)?"bloccata all'altro capo":l.second?"secondo cavo, rete separata":stpOf(n.id,mp)===5&&stpOf(o.id,op)===5?"attiva, da verificare":"";
   return{l,port,to:" → "+cut(title(o),32)+(far?" ("+far+")":""),st,mp}}).sort((x,y)=>cmp(x.port,y.port))}
 /* cavi bloccati da Spanning Tree: linee gialle, dalla porta bloccata allo switch dall'altra parte */
@@ -3011,6 +3178,9 @@ function findRoutes(){sortCables();
  /* anche i gialli e i blu cambiano lato; i grigi lasciano il bordo sotto agli switch con porte bloccate */
  for(const e of items){const w=e.kind==="tree"?40:0;e.from=slots(e.a,"rtbl",w);e.to=slots(e.b,"ltbr",w);
   const a=pos.get(e.a),b=pos.get(e.b);e.far=Math.abs(a.x+a.w/2-b.x-b.w/2)+Math.abs(a.cy-b.cy)+(e.kind==="tree"?0:e.kind==="stp"?1e6:2e6)}
+ /* i cavi del gateway partono spesso tutti dallo stesso switch: distanziati, perche' si legga la porta di ciascuno */
+ const gates=items.filter(e=>isGate(N.get(e.a))||isGate(N.get(e.b))),some=(L,k)=>{const V=L.filter(q=>q.d?((q.q%W+c0)*G)%(Math.ceil(30/G)*G)===0:(((q.q/W|0)+r0)*G)%(Math.ceil(15/G)*G)===0);return new Set(V.filter(q=>!q.d).map(q=>q.q)).size>=k?V:L};
+ for(const e of gates){const k=gates.filter(x=>x.a===e.a&&x.b===e.b||x.a===e.b&&x.b===e.a).length;e.from=some(e.from,k);e.to=some(e.to,k)}
  items.sort((a,b)=>a.far-b.far);
  /* occ: 1 = ci passa un tratto orizzontale, 2 = verticale, 4 = angolo o attacco (nessun altro puo' toccarlo) */
  let occ=new Uint8Array(size);const cost=new Float32Array(size*2),mark=new Int32Array(size*2),prev=new Int32Array(size*2);let turnNo=0;const BEND=34,CROSS=16,step=[1,-1,W,-W];
@@ -3068,7 +3238,7 @@ function layout(){
  N=new Map(S.nodes.map(n=>[n.id,n]));N.delete("?");
  const adj=new Map();S.nodes.forEach(n=>adj.set(n.id,[]));
  S.links.forEach(l=>{if(N.has(l.a)&&N.has(l.b)){adj.get(l.a).push([l.b,l,l.ap,l.bp]);adj.get(l.b).push([l.a,l,l.bp,l.ap])}});
- const own=id=>{const n=N.get(id);return n&&isBox(n)&&n.inside&&!n.stale};
+ const own=id=>{const n=N.get(id);return n&&isSw(n)&&n.inside&&!n.stale};
  kids=new Map();parent=new Map();pos=new Map();const used=new Set(),roots=[];
  const net=n=>n.type!=="host"&&n.type!=="printer"&&n.type!=="phone";
  const order=[S.root,...S.nodes.filter(isBox).map(n=>n.id),...S.nodes.filter(n=>net(n)&&adj.get(n.id).length).map(n=>n.id),...S.nodes.filter(n=>adj.get(n.id).length).map(n=>n.id)].filter(x=>N.has(x));
@@ -3081,7 +3251,7 @@ function layout(){
  if(lost.length){N.set("?",{id:"?",type:"cloud",name:"Posizione non determinata",ip:"",macs:[],ips:[],ports:[],descr:"Rispondono, ma nessuno switch SNMP indica la porta a cui sono collegati."});
   roots.push("?");kids.set("?",lost.map(n=>n.id));lost.forEach(n=>parent.set(n.id,{id:"?",l:{approx:true},pp:null,cp:null}))}
  /* curve tratteggiate: solo fra switch gestiti che stanno negli indirizzi scelti */
- extra=S.links.filter(l=>!used.has(l)&&!l.approx&&own(l.a)&&own(l.b));
+ extra=S.links.filter(l=>!used.has(l)&&!l.approx&&(l.gw||own(l.a)&&own(l.b)));
  const deg=(x)=>{const p=parent.get(x);return p&&p.pp!=null?portRank(N.get(p.id),p.pp):1e9};
  kids.forEach((a,k)=>{a.sort((x,y)=>deg(x)-deg(y)||title(N.get(x)).localeCompare(title(N.get(y)),"it",{numeric:true}));});
  const leaf=id=>!kids.get(id)?.length&&!net(N.get(id));
@@ -3093,12 +3263,14 @@ function layout(){
  /* dispositivi e switch non gestiti stanno al centro, sulla linea comune; gli switch gestiti meta' sopra e meta' sotto */
  kids.forEach((a,k)=>{const h=a.filter(x=>!isBox(N.get(x))),w=a.filter(x=>isBox(N.get(x))),m=Math.ceil(w.length/2);if(h.length&&w.length)kids.set(k,[...w.slice(0,m),...h,...w.slice(m)])});
  layout.vis=vis;layout.host=hostOnly;layout.open=isOpen;layout.full=()=>[...kids].every(([id,ks])=>isOpen(id)||!ks.some(hostOnly));$("#tHost").setAttribute("aria-pressed",layout.full());let y=0;
- const place=(id,x)=>{const s=size(N.get(id)),ks=vis(id),top=y+(s.up||0);let cy;
-  if(!ks.length){y=top;cy=y+s.h/2;y+=s.h+(s.dn||0)+(s.h>30?26:2)}
+ /* il gateway collegato alla radice, e sotto quello in stand-by, stanno alla sua sinistra; gli altri switch a destra */
+ const left=id=>roots.includes(id)?(kids.get(id)||[]).filter(k=>isGate(N.get(k))&&!kids.get(k)?.length).sort((a,b)=>!!N.get(a).standby-!!N.get(b).standby):[];
+ const place=(id,x)=>{const s=size(N.get(id)),lk=left(id),ks=vis(id).filter(k=>!lk.includes(k)),top=y+(s.up||0),tall=lk.reduce((t,k)=>t+size(N.get(k)).h+30,-30),H=Math.max(s.h,tall);let cy;
+  if(!ks.length){y=top;cy=y+H/2;y+=H+(s.dn||0)+(s.h>30?26:2)}
   else{ks.forEach(k=>place(k,x+s.w+GAP));const hk=ks.filter(k=>!isBox(N.get(k))),mid=hk.length?hk:ks,a=pos.get(mid[0]),b=pos.get(mid[mid.length-1]);cy=(a.cy+b.cy)/2;
-   if(cy-s.h/2<top){const d=top-(cy-s.h/2);ks.forEach(k=>shift(k,0,d));y+=d;cy+=d}
-   y=Math.max(y,cy+s.h/2+(s.dn||0)+10)+(s.h>30?18:4)}
-  pos.set(id,{x,cy,...s})};
+   if(cy-H/2<top){const d=top-(cy-H/2);ks.forEach(k=>shift(k,0,d));y+=d;cy+=d}
+   y=Math.max(y,cy+H/2+(s.dn||0)+10)+(s.h>30?18:4)}
+  pos.set(id,{x,cy,...s});let gy=cy-tall/2;const gw=Math.max(...lk.map(k=>size(N.get(k)).w));for(const k of lk){const z=size(N.get(k));pos.set(k,{x:x-GAP-gw,cy:gy+z.h/2,...z});gy+=z.h+30}};
  roots.forEach(r=>{place(r,0);y+=24});
  for(const r of roots)walk(r,0,0,0,0);
  /* spostamenti: [x, y] di uno switch con i suoi dispositivi; terzo e quarto numero (o i soli due, nelle mappe vecchie) valgono per tutto il ramo */
@@ -3146,15 +3318,15 @@ function draw(){
  /* gialli e blu: la porta vicino a ciascun capo, dovunque sia attaccato */
  const ends=(w,A,ai,B,bi,at,k)=>{for(const[P,t,id,i]of[[w.pts,A,w.a,ai],[[...w.pts].reverse(),B,w.b,bi]]){const q=t&&lab.place(P,t,.6);if(q)YL.append(sv("text",{x:q[0],y:q[1],...halo,"font-weight":600,...at,...hot(id,i),[k]:1},t))}};
  for(const w of ways){const l=w.l;if(w.kind==="stp")ends(w,l.port,l.i,l.far,l.e,{fill:"var(--stp)"},"data-stp-label");
-  else if(w.side)ends(w,pname(N.get(l.a),l.ap),l.ap,pname(N.get(l.b),l.bp),l.bp,{fill:l.second?"var(--accent)":"var(--warn)"},"data-side-label")}
+  else if(w.side)ends(w,pname(N.get(l.a),l.ap)+(l.guess?" probabile":""),l.ap,pname(N.get(l.b),l.bp),l.bp,{fill:l.gw?"var(--soft)":l.second?"var(--accent)":"var(--warn)",...(l.gw?{"font-weight":400}:{})},"data-side-label")}
  const tree=ways.filter(w=>w.kind==="tree").map(w=>({w,A:pname(N.get(w.a),parent.get(w.b).pp),B:pname(N.get(w.b),parent.get(w.b).cp),R:[...w.pts].reverse()}));
- for(const{w,A,B}of tree){const s=wireStyle(w.l,st(w.b)==="down",w.a),e=sv("path",{d:squarePath(w.pts),fill:"none",stroke:s.c,"stroke-width":s.w,"stroke-dasharray":w.l.approx?"3 4":null,"data-cable":w.key,"data-from":w.a,"data-to":w.b});
+ for(const{w,A,B}of tree){const s=wireStyle(w.l,st(w.b)==="down",w.a),e=sv("path",{d:squarePath(w.pts),fill:"none",stroke:s.c,"stroke-width":s.w,"stroke-dasharray":w.l.approx||w.l.guess?"3 4":null,"data-cable":w.key,"data-from":w.a,"data-to":w.b});
   e.append(sv("title",{},title(N.get(w.a))+(A?" ("+A+")":"")+" ↔ "+title(N.get(w.b))+(B?" ("+B+")":"")));C.append(e);w.s2=s}
  for(const{w,A,B,R}of tree){write(R,B&&cut(B,14),{fill:"var(--soft)",...hot(w.b,parent.get(w.b).cp)},.6);write(w.pts,A&&cut(A,14),{fill:"var(--soft)",...hot(w.a,parent.get(w.b).pp)},.6)}
  for(const{w,R}of tree){if(blockedLink(w.l))write(R,"bloccato da STP",{fill:"var(--warn)"});const t=w.s2.t;if(t&&Math.max(t.t[0],t.t[1])>=1000)write(R,"↓"+rate(t.t[0])+" ↑"+rate(t.t[1]),{fill:"var(--ink)"})}
  for(const l of extra){const a=pos.get(l.a),b=pos.get(l.b);if(!a||!b)continue;const s=wireStyle(l),w=ways.find(r=>r.side&&r.l===l),way=w.pts;
-  Y.append(sv("path",{d:squarePath(way),fill:"none",stroke:l.second?"var(--accent)":"var(--warn)","stroke-width":s.w,"stroke-dasharray":"7 4","data-extra":1,"data-cable":w.key}));
-  for(const{x,y}of[w.s,w.t])T.append(sv("circle",{cx:x,cy:y,r:3.5,fill:l.second?"var(--accent)":"var(--warn)"}))}
+  Y.append(sv("path",{d:squarePath(way),fill:"none",stroke:l.gw?s.c:l.second?"var(--accent)":"var(--warn)","stroke-width":s.w,"stroke-dasharray":l.guess?"3 4":l.gw?null:"7 4","data-extra":1,"data-cable":w.key}));
+  if(!l.gw)for(const{x,y}of[w.s,w.t])T.append(sv("circle",{cx:x,cy:y,r:3.5,fill:l.second?"var(--accent)":"var(--warn)"}))}
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of pos.values()){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x+p.w+(p.b?40:0));y0=Math.min(y0,p.cy-p.h/2-(p.up||0));y1=Math.max(y1,p.cy+p.h/2+(p.dn||0)+(p.b?30:0))}
  for(const w of ways)for(const[x,y]of w.pts){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
  const m=$('#view [data-stp]')?24:0;bounds=pos.size?{x:x0-m,y:y0-m,w:x1-x0+2*m,h:y1-y0+2*m}:null;move();
@@ -3164,7 +3336,7 @@ function nodeG(id,p,hit){
  const n=N.get(id),g=sv("g",{transform:`translate(${p.x} ${p.cy-p.h/2})`,"data-id":id,tabindex:0,role:"button","aria-label":title(n)+", "+KIND[n.type],style:"cursor:pointer"});
  const on=id===sel;
  if(isBox(n)){
-  g.append(sv("rect",{width:p.w,height:p.h,rx:4,fill:"var(--case)",stroke:on?"var(--accent)":hit?"var(--hit)":"var(--case)","stroke-width":on||hit?3:1}));
+  g.append(sv("rect",{width:p.w,height:p.h,rx:4,fill:n.standby?"var(--spare)":isGate(n)?"var(--gate)":"var(--case)",stroke:on?"var(--accent)":hit?"var(--hit)":isGate(n)?"var(--gate)":"var(--case)","stroke-width":on||hit?3:n.standby?1.5:1,"stroke-dasharray":n.standby&&!on&&!hit?"5 3":null}));
   g.append(sv("circle",{cx:p.w-12,cy:14,r:4.5,fill:col(id)}));
   g.append(sv("text",{x:11,y:19,"font-size":13,"font-weight":600,fill:"var(--case-ink)"},cut(title(n),30)));
   const f=plate(n);g.append(sv("text",{x:11,y:35,"font-size":12,fill:"var(--case-ink)",opacity:.75},f.sub));
@@ -3239,7 +3411,7 @@ document.addEventListener("keydown",e=>{if(e.key!=="Escape"||document.querySelec
 
 /* ---------- switch ingrandito al centro, con i nomi dentro le porte ---------- */
 let big=null;                              /* {id, prev: cosa era selezionato prima} */
-function press(id){const n=N.get(id);if(!n||!isBox(n))return pick(id);const again=sel===id;pick(id);if(again)openBig(id,id)} /* primo clic: dettagli; secondo: si ingrandisce */
+function press(id){const n=N.get(id);if(!n||!isSw(n))return pick(id);const again=sel===id;pick(id);if(again)openBig(id,id)} /* primo clic: dettagli; secondo: si ingrandisce */
 function hideBig(){big=null;closePop();$("#big").hidden=true;$("#big").replaceChildren()}
 /* il nome su piu' righe: "Gi1/0/" e "24"; "sfp-", "sfp", "plus" e "1" */
 function portLines(name){const s=short(name).trim(),m=/^(.*?)(\d+)$/.exec(s);if(!m||!m[1])return[s];return[...m[1].split(/(?<=[-\s])|(?=plus)/i).map(t=>t.trim()).filter(Boolean),m[2]]}
@@ -3258,7 +3430,7 @@ function bigSvg(n,W,H){const x=parts(n),top=62,foot=30,gap=10,side=x.kind?Math.m
  const h=y+foot-gap+4;s.prepend(sv("rect",{x:1,y:1,width:w-2,height:h-2,rx:8,fill:"var(--case)",stroke:"var(--accent)","stroke-width":2}),sv("text",{x:16,y:28,"font-size":19,"font-weight":600,fill:"var(--case-ink)"},title(n)),sv("text",{x:16,y:49,"font-size":14,fill:"var(--case-ink)",opacity:.8},plate(n).sub),sv("circle",{cx:w-20,cy:22,r:6,fill:col(n.id)}));
  s.append(sv("text",{x:16,y:h-11,"font-size":12,fill:"var(--case-ink)",opacity:.75},"Clic su una porta: VLAN. Clic sullo switch: torna alla mappa."));
  for(const[k,v]of Object.entries({width:w,height:h,viewBox:`0 0 ${w} ${h}`}))s.setAttribute(k,v);return s}
-function drawBig(){if(!big||big.closing)return;const n=N.get(big.id),b=$("#big");if(!n||!isBox(n))return hideBig();if(b.firstChild?.getAnimations().some(a=>a.playState==="running"))return;
+function drawBig(){if(!big||big.closing)return;const n=N.get(big.id),b=$("#big");if(!n||!isSw(n))return hideBig();if(b.firstChild?.getAnimations().some(a=>a.playState==="running"))return;
  const top=b.scrollTop;b.replaceChildren(bigSvg(n,b.clientWidth-32,b.clientHeight-76));b.scrollTop=top}
 /* cresce dal suo posto sulla mappa e ci ritorna */
 function flight(id,back){const s=$("#big svg"),m=$$("#view [data-id]").find(e=>e.dataset.id===id)?.querySelector("rect");if(!s||!m||matchMedia("(prefers-reduced-motion:reduce)").matches)return null;
@@ -3290,20 +3462,21 @@ function details(){
  if(!n){d.append(el("p",{className:"sub",textContent:S.nodes.length?"Seleziona un dispositivo sulla mappa per vedere porte, traffico e collegamenti.":"Dopo aver creato la mappa qui compaiono i dettagli del dispositivo selezionato."}));return}
  const s=S.status[n.id];d.append(el("h2",{textContent:title(n)}));
  if(n.type==="cloud"){d.append(el("p",{className:"sub",textContent:n.descr}));return}
- d.append(el("div",{className:"sub"},KIND[n.type]+(n.me?" · questo computer":"")));
+ d.append(el("div",{className:"sub"},(n.standby?"Secondo gateway della coppia (HA), di riserva":isGate(n)?"Gateway della rete":KIND[n.type]+(n.gateway?" · gateway della rete":""))+(n.me?" · questo computer":"")));
  const dl=el("dl"),row=(k,...v)=>v[0]&&dl.append(el("dt",{textContent:k}),el("dd",{},...v));
  if(n.type!=="hub")row("Stato",dot(s?.s||""),(STATE[s?.s]||(n.ip?"In attesa di controllo":"Nessun indirizzo IP noto"))+(s?.rtt!=null?" · "+String(s.rtt).replace(".",",")+" ms":""));
- row("IP",n.ips.slice(0,6).join(", ")+(n.ips.length>6?" e altri "+(n.ips.length-6):""));row("MAC",n.macs[0]);row("Produttore",n.vendor);
- if(!isBox(n))neighbours(n.id).slice(0,6).forEach(x=>row("Collegato a",goTo(N.get(x.o)),x.his!=null?" porta "+pname(N.get(x.o),x.his):"",x.l.approx?" (posizione probabile)":""));
+ row("IP",n.ips.slice(0,6).join(", ")+(n.ips.length>6?" e altri "+(n.ips.length-6):""));row("MAC",n.macs[0]);if(isGate(n)&&n.macs.length>1)row("Altre interfacce",n.macs.slice(1).join(", "));row("Produttore",n.vendor);
+ if(!isSw(n))neighbours(n.id).slice(0,isGate(n)?24:6).forEach(x=>row("Collegato a",goTo(N.get(x.o)),x.his!=null?" porta "+pname(N.get(x.o),x.his):"",x.l.guess?" (probabile: porta accesa, stesse VLAN, nessun MAC)":x.l.approx?" (posizione probabile)":""));
+ for(const m of n.maybe||[])row("Da verificare",(m.ports.length?"VLAN "+m.vlan+(m.miss===1?": manca una porta, candidate ":": mancano "+m.miss+" porte, candidate ")+m.ports.map(([s,i])=>title(N.get(s))+" "+pname(N.get(s),i)).join(", ")+(m.more?" e altre":""):"VLAN "+m.vlan+": nessuna porta accesa e senza MAC. Controlla che il cavo ci sia"));
  row("VLAN",n.vlan&&String(n.vlan));row("Descrizione",n.descr);row("Luogo",n.location);if(n.last)row("Visto",when(n.last));d.append(dl);
  const acts=el("div",{className:"acts"});
  if(n.ip)acts.append(el("a",{href:"http://"+n.ip,target:"_blank",rel:"noopener noreferrer",textContent:"Apri pagina web"}));
  if(["host","printer"].includes(n.type)&&n.macs[0])acts.append(el("button",{textContent:"Accendi (WoL)",on:{click:()=>run(api("wol",{id:n.id}).then(()=>notice("Pacchetto Wake-on-LAN inviato.")))}}));
- if(isBox(n)&&S.root!==n.id)acts.append(el("button",{textContent:"Usa come radice",on:{click:()=>run(api("root",{id:n.id}).then(fit))}}));
+ if(isSw(n)&&S.root!==n.id)acts.append(el("button",{textContent:"Usa come radice",on:{click:()=>run(api("root",{id:n.id}).then(fit))}}));
  if(st(n.id)!=="up"&&n.type!=="hub")acts.append(el("button",{textContent:"Rimuovi",on:{click:()=>{const i=sel;sel=null;run(api("delete",{id:i}))}}}));
  if(n.type==="hub"||n.ip)acts.append(el("button",{textContent:"Diagnosi SNMP",on:{click:()=>diag(n.ip)}}));
  d.append(acts);
- if(isBox(n))ports(d,n);
+ if(isSw(n))ports(d,n);
  guesses(d,n);
  const save=k=>e=>run(api("node",{id:n.id,[k]:e.target.type==="checkbox"?e.target.checked:e.target.value}));
  d.append(el("h3",{textContent:"Annotazioni"}),el("label",{htmlFor:"nL",textContent:"Nome sulla mappa"}),el("input",{id:"nL",value:n.label,placeholder:n.name||n.ip,on:{change:save("label")}}),el("label",{htmlFor:"nN",textContent:"Nota"}),el("textarea",{id:"nN",rows:2,value:n.note,on:{change:save("note")}}));
@@ -3356,7 +3529,7 @@ function bar(){const b=$("#bar"),s=S.scan;b.hidden=!s.running&&!s.error&&!note;b
  if(s.running)b.replaceChildren(el("progress",{max:100,value:s.pct,"aria-label":"Avanzamento"}),el("span",{textContent:s.msg}));else b.replaceChildren(note||s.error||"");
  $("#scan").textContent=s.running?"Interrompi":S.settings?.selected?.length?"Aggiorna mappa":"Cerca switch"}
 function counts(){const c={up:0,down:0,o:0};S.nodes.forEach(n=>{if(n.type!=="hub")c[st(n.id)==="up"?"up":st(n.id)==="down"?"down":"o"]++});
- $("#counts").replaceChildren(...(S.nodes.length?[el("span",{title:"Switch letti via SNMP"},S.nodes.filter(isBox).length+" switch"),el("span",{title:"Attivi"},dot("up"),c.up+" attivi"),el("span",{},dot("down"),c.down+" non rispondono"),el("span",{title:"Senza IP noto o che ignorano il ping"},dot(""),c.o+" senza risposta nota")]:[]))}
+ $("#counts").replaceChildren(...(S.nodes.length?[el("span",{title:"Switch letti via SNMP"},S.nodes.filter(isSw).length+" switch"),el("span",{title:"Attivi"},dot("up"),c.up+" attivi"),el("span",{},dot("down"),c.down+" non rispondono"),el("span",{title:"Senza IP noto o che ignorano il ping"},dot(""),c.o+" senza risposta nota")]:[]))}
 
 /* ---------- ricerca ---------- */
 function search(){const q=$("#q").value.trim().toLowerCase(),m=q.replace(/[^0-9a-f]/g,"");hits=!q?[]:S.nodes.filter(n=>[n.label,n.name,n.vendor,...(n.guess||[]).map(g=>g.ip),n.descr,n.location,n.note,...n.ips,...n.ports.map(p=>p.alias)].some(v=>v&&v.toLowerCase().includes(q))||(m.length>=4&&/^[0-9a-f:.\-]+$/.test(q)&&n.macs.some(x=>x.replace(/:/g,"").includes(m)))).map(n=>n.id);
@@ -3456,7 +3629,7 @@ async function load(){clearTimeout(timer);try{const r=await fetch("/api/state?re
    draw();if(!fitted&&S.nodes.length){fitted=true;fit()}}
   if(sel&&!N.has(sel))sel=null;
   drawBig();
-  $("#empty").hidden=S.nodes.length>0||S.scan.running;$("#ePick").hidden=!S.found?.length;$("#legend").hidden=!S.nodes.some(isBox);$("#tools").hidden=!S.nodes.length;
+  $("#empty").hidden=S.nodes.length>0||S.scan.running;$("#ePick").hidden=!S.found?.length;$("#legend").hidden=!S.nodes.some(isSw);$("#tools").hidden=!S.nodes.length;
   bar();counts();if(!$("#det").hidden)details();if(!$("#list").hidden)devices();if(!$("#ev").hidden)events();moves();
  }catch(e){if(e!==0&&e!==403&&!(e instanceof TypeError))console.error(e);tick.off=true;note=e===403?"MappaLAN è stato riavviato: usa il nuovo collegamento mostrato nella sua finestra.":"Programma non raggiungibile: controlla che MappaLAN sia ancora in esecuzione.";bar()}
  timer=setTimeout(tick,S.scan.running?700:3000)}

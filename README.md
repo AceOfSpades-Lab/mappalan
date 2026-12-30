@@ -151,6 +151,14 @@ Switch, dispositivi e porte di ogni collegamento. In arancione le porte bloccate
 
 ![Mappa con i soli switch e i dettagli di uno](immagini/solo-switch.png)
 
+### Gateway
+
+Il gateway impostato sul PC si riconosce dal MAC e ha il suo riquadro, con un cavo per ogni porta di switch a cui è collegato: le altre interfacce si trovano cercando i 12 MAC prima e dopo il suo. Alla prima mappa lo switch del gateway è quello da cui parte il disegno.
+
+Se i firewall sono due in coppia (HA) compare anche il **Gateway in stand-by**. Le sue porte che non trasmettono sono tratteggiate e segnate come probabili, oppure elencate nei dettagli come da verificare.
+
+![Gateway e gateway in stand-by con i loro cavi](immagini/gateway.png)
+
 ### Switch da sistemare come vuoi
 
 Trascina uno switch: i cavi lo seguono, cambiano lato e non si sovrappongono. Le posizioni restano salvate, anche se poi aggiungi o togli uno switch. **Riordina** rimette tutto a posto.

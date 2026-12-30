@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.27"
+VERSION = "3.28"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -338,6 +338,29 @@ class RealNet:
             return "127.0.0.1"
         finally:
             s.close()
+
+    def gateway(self):
+        """IP del gateway predefinito di questo PC, per la scheda che usa la rete."""
+        me, out = self.local_ip(), []
+        try:
+            if os.path.exists("/proc/net/route"):
+                with open("/proc/net/route") as f:
+                    for r in (x.split() for x in f.read().splitlines()[1:]):
+                        if r[1] == r[7] == "00000000" and int(r[3], 16) & 2:
+                            out.append((0, int(r[6]), socket.inet_ntoa(int(r[2], 16).to_bytes(4, sys.byteorder))))
+            elif WIN:
+                txt = subprocess.run(["route", "print", "-4", "0.0.0.0"], stdout=subprocess.PIPE, timeout=15,
+                                     stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=0x08000000
+                                     ).stdout.decode(errors="replace")
+                for m in re.finditer(r"^\s*0\.0\.0\.0\s+0\.0\.0\.0\s+(\d+\.\d+\.\d+\.\d+)\s+(\S+)\s+(\d+)\s*$", txt, re.M):
+                    out.append((m.group(2) != me, int(m.group(3)), m.group(1)))
+            else:
+                txt = subprocess.run(["netstat", "-rn"], stdout=subprocess.PIPE, timeout=15, stderr=subprocess.DEVNULL,
+                                     stdin=subprocess.DEVNULL).stdout.decode(errors="replace")
+                out += [(0, k, g) for k, g in enumerate(re.findall(r"^default\s+(\d+\.\d+\.\d+\.\d+)\s", txt, re.M))]
+        except (OSError, subprocess.TimeoutExpired, ValueError, IndexError):
+            return ""
+        return min(out)[2] if out else ""
 
     def local_mac(self):
         n = uuid.getnode()
@@ -930,7 +953,8 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
         for p, v in d["fdb"].values():
             if v:
                 heard[p].add(v)
-        ports = [dict(i=i, name=f["name"] or f["descr"] or str(i), descr=f["descr"], alias=f["alias"],
+        busy = {p for p, v in d["fdb"].values()}
+        ports = [dict(i=i, name=f["name"] or f["descr"] or str(i), descr=f["descr"], alias=f["alias"], quiet=i not in busy,
                       type=f["type"], speed=f["speed"], oper=f["oper"], admin=f["admin"],
                       pvid=d["pvid"].get(i), lag=d["lag"].get(i), logical=i in d["logical"],
                       stp=d["stp"].get(i), bp=d["bports"].get(i), sp=d["stpid"].get(i), stpv=d["stp_vlans"].get(i),
@@ -1243,6 +1267,140 @@ def build_topology(devs, arp, alive, names, scanner_ip=None, scanner_mac=None, o
     return nodes, links
 
 
+def join_ports(nodes, links, gid, mine):
+    """Riunisce nel nodo gid i nodi "mine", altre interfacce dello stesso apparato: un cavo per ogni porta di switch."""
+    for l in links:
+        for x in ("a", "b"):
+            if l[x] in mine:
+                l[x], l["gw"] = gid, True
+    for i in mine:
+        del nodes[i]
+    # piu' interfacce sulla stessa porta fanno sembrare che ci sia in mezzo uno switch non gestito: se non c'e' altro, si toglie
+    for h in [i for i, n in nodes.items() if n["type"] == "hub"]:
+        near = [l for l in links if h in (l["a"], l["b"])]
+        ends = {(l["b"], l["bp"]) if l["a"] == h else (l["a"], l["ap"]) for l in near}
+        rest = [e for e in ends if e[0] != gid]
+        if len(rest) == 1 and len(ends) > 1:
+            links[:] = [l for l in links if l not in near] + [dict(a=rest[0][0], ap=rest[0][1], b=gid, bp=None, via="mac",
+                                                                  approx=False, gw=any(l.get("gw") for l in near))]
+            del nodes[h]
+    # un cavo per porta; per primo quello del MAC principale
+    uniq = {}
+    for l in sorted((l for l in links if gid in (l["a"], l["b"])), key=lambda l: bool(l.get("gw"))):
+        o = (l["b"], l["bp"]) if l["a"] == gid else (l["a"], l["ap"])
+        if o[0] != gid:
+            uniq.setdefault(o, dict(l, gw=True))
+    links[:] = list(uniq.values()) + [l for l in links if gid not in (l["a"], l["b"])]
+
+
+def port_vlans(nodes, links, gid):
+    """VLAN viste passare sulle porte di switch a cui e' collegato un nodo."""
+    out = set()
+    for l in links:
+        if gid in (l["a"], l["b"]):
+            o, p = (l["b"], l["bp"]) if l["a"] == gid else (l["a"], l["ap"])
+            for q in nodes[o].get("ports", ()):
+                if q["i"] == p:
+                    for a, b in re.findall(r"(\d+)(?:-(\d+))?", q["heard"]):
+                        out.update(range(int(a), int(b or a) + 1))
+    return out
+
+
+def quiet_ports(nodes, links, gid, spare):
+    """
+    Il gateway in stand-by puo' tacere su qualche porta, e allora nessuno switch ne vede il MAC. Le due unita' sono cablate
+    uguali: per ogni porta di quello attivo senza la gemella si cercano le porte accese, senza MAC e con le stesse VLAN.
+    Se sono tante quante ne mancano si collegano come probabili (guess), altrimenti restano solo elencate (maybe).
+    """
+    port = lambda s, i: next((p for p in nodes[s].get("ports", ()) if p["i"] == i), None)
+    real = lambda p: p and p["type"] in (6, 117, 62, 69) and not p["logical"] and not p["lag"]
+    vlans = lambda p: (p["untag"], p["tag"]) if p["untag"] or p["tag"] else (str(p["pvid"] or ""), "")
+    taken, use = set(), {gid: [], spare: []}
+    for l in links:
+        for me, s, i in ((l["b"], l["a"], l["ap"]), (l["a"], l["b"], l["bp"])):
+            taken.add((s, i))
+            if me in use and nodes[s]["snmp"] and real(port(s, i)):
+                use[me].append((s, vlans(port(s, i))))
+    miss = collections.Counter(v for s, v in use[gid] if any(v))
+    miss.subtract(v for s, v in use[spare])
+    where = sorted({s for u in use.values() for s, v in u})
+    maybe = []
+    for v, n in sorted(miss.items()):
+        if n < 1:
+            continue
+        found = [(s, p["i"]) for s in where for p in nodes[s]["ports"] if real(p) and p["quiet"] and p["oper"] == 1 and
+                 p["admin"] != 2 and p["stp"] != 2 and (s, p["i"]) not in taken and vlans(p) == v]
+        if len(found) == n:
+            links += [dict(a=s, ap=i, b=spare, bp=None, via="mac", approx=False, gw=True, guess=True) for s, i in found]
+        else:
+            maybe.append(dict(vlan=" + ".join(x for x in (v[0], v[1] and "tagged " + v[1]) if x), miss=n, ports=found[:12], more=len(found) > 12))
+    nodes[spare]["maybe"] = maybe
+
+
+def mark_gateway(nodes, links, ip, mac, reach=12):
+    """
+    Riunisce in un solo dispositivo "Gateway" le interfacce del gateway: il suo MAC e quelli vicini (12 prima e 12 dopo),
+    ognuno con il cavo verso la porta dove lo si vede. Un secondo apparato gemello diventa "Gateway in stand-by".
+    Restituisce lo switch a cui e' collegato, None se non si trova.
+    """
+    main = next((n for n in nodes.values() if mac and mac in n["macs"]), None)
+    if not main:
+        return None
+    main["gateway"] = True
+    gid = main["id"]
+    boxes = {i for i, n in nodes.items() if n["snmp"] and n["type"] == "switch"}
+    if gid in boxes:                                  # il gateway e' uno switch letto via SNMP: resta com'e'
+        return gid
+    num = lambda m: int(m.replace(":", ""), 16)
+    first = lambda i: nodes[i]["macs"][0]
+    close = lambda m, k: m[:8] == k[:8] and abs(num(m) - num(k)) <= reach
+    lan = tuple(x.rsplit(".", 1)[0] + "." for x in [ip] + main["ips"])
+    sure = {x for l in links if not l["approx"] for x in (l["a"], l["b"])}
+    # un apparato con un proprio IP nella rete del gateway e' un altro apparato, magari comprato insieme
+    free = {i for i, n in nodes.items() if i != gid and not n["snmp"] and n["type"] == "host" and i in sure and
+            n["macs"] and not any(x.startswith(lan) for x in n["ips"])}
+    mine = {i for i in free if any(close(m, mac) for m in nodes[i]["macs"])}
+    maker = vendor(mac)
+    same = {i for i in free - mine if maker and not maker.startswith("MAC privato") and vendor(first(i)) == maker}
+    # Due firewall in coppia (HA) mostrano su una porta il MAC virtuale e quello fisico: sembra uno switch non gestito, ma se
+    # li' c'e' solo roba dello stesso produttore, senza un IP proprio in queste reti, e' sempre il gateway
+    body = set()
+    for h in [i for i, n in nodes.items() if n["type"] == "hub"]:
+        near = {x for l in links if h in (l["a"], l["b"]) for x in (l["a"], l["b"])} - {h} - boxes
+        if near & (mine | {gid}) and near <= mine | same | {gid}:
+            body |= near & same
+    # le due unita' sono gemelle: l'altra ha MAC vicini fra loro, tanti quanti quelli del gateway (o i suoi fisici, se si vedono)
+    counts, twins, left = {len(mine) + 1, len(body)}, [], sorted(same - body, key=lambda i: num(first(i)))
+    while left:
+        g = [i for i in left if close(first(i), first(left[0]))]
+        left = [i for i in left if i not in g]
+        if len(g) > 1 and len(g) in counts:
+            twins.append(g)
+    order = sorted(mine, key=lambda i: num(first(i))) + sorted(body, key=lambda i: num(first(i)))
+    main.update(type="router", name="Gateway", ip=ip, macs=main["macs"] + [m for i in order for m in nodes[i]["macs"]],
+                ips=list(dict.fromkeys([ip] + main["ips"] + [x for i in order for x in nodes[i]["ips"]])))
+    join_ports(nodes, links, gid, mine | body)
+    # ... e porta le stesse VLAN. Se i gruppi possibili sono piu' d'uno non si tira a indovinare
+    vl = port_vlans(nodes, links, gid)
+    twins = [g for g in twins if set().union(*(port_vlans(nodes, links, i) for i in g)) <= vl]
+    if len(twins) == 1:
+        g = twins[0]
+        nodes[g[0]].update(type="router", name="Gateway in stand-by", gateway=True, standby=True,
+                           macs=[m for i in g for m in nodes[i]["macs"]], ips=[x for i in g for x in nodes[i]["ips"]])
+        join_ports(nodes, links, g[0], set(g[1:]))
+        quiet_ports(nodes, links, gid, g[0])
+    adj = collections.defaultdict(list)
+    for l in links:
+        adj[l["a"]].append(l["b"])
+        adj[l["b"]].append(l["a"])
+    q = [gid]
+    for x in q:
+        if x in boxes:
+            return x
+        q += [y for y in adj[x] if y not in q]
+    return None
+
+
 # ============================================================ switch senza SNMP: ricerca dell'IP probabile
 
 _vendors = {}
@@ -1525,7 +1683,7 @@ def pick_root(nodes, links):
     for l in links:
         if (l["a"], l["ap"]) in stop or (l["b"], l["bp"]) in stop:
             continue                                  # cavo di riserva: non conta come percorso
-        if l.get("second"):
+        if l.get("second") or l.get("gw"):
             continue
         adj[l["a"]].add(l["b"])
         adj[l["b"]].add(l["a"])
@@ -1787,7 +1945,7 @@ class App:
     def attached(self, i, p):
         """Chi risulta collegato a una porta secondo la mappa."""
         out = [self.title(o) for l in self.links for x, q, o in ((l["a"], l["ap"], l["b"]), (l["b"], l["bp"], l["a"]))
-               if x == i and q is not None and q in (p["i"], p.get("lag")) and not l["approx"] and o in self.nodes]
+               if x == i and q is not None and q in (p["i"], p.get("lag")) and not l["approx"] and not l.get("guess") and o in self.nodes]
         return ", ".join(out[:2]) + (" e altri %d" % (len(out) - 2) if len(out) > 2 else "")
 
     def port_change(self, kind, i, p, now):
@@ -1931,7 +2089,9 @@ class App:
             raise ValueError("Nessuno degli switch scelti risponde a SNMP.")
         silent = [ip for ip in chosen if not any(ip in d["ips"] for d in devs)]
         empty = [d["name"] or d["ip"] for d in devs if d["switch"] and not d["fdb"]]
-        arp = net.local_arp()                               # serve solo a dare un IP ai MAC
+        arp = net.local_arp()                               # serve solo a dare un IP ai MAC, e a riconoscere il gateway
+        gate = net.gateway()
+        gmac = arp.get(gate)
         for d in devs:
             arp.update(d["arp"])
         me, mymac = net.local_ip(), net.local_mac()
@@ -1949,6 +2109,8 @@ class App:
             skip = self._confirm(epoch, net, doubts, dict(hits))
             nodes, links = build_topology(copy.deepcopy(devs), arp, alive, names, me, mymac, others, skip)
 
+        top = mark_gateway(nodes, links, gate, gmac)
+
         def look(ip):
             try:
                 return net.inspect(ip)
@@ -1963,6 +2125,8 @@ class App:
             if epoch != self.epoch:
                 return
             self.apply(nodes, links)
+            if top and not self.last_scan and not self.root_choice:      # prima mappa: la radice e' lo switch del gateway
+                self.root_choice = top
             self.last_scan = time.time()
             self.nostp = set()
             warn = []
@@ -2130,7 +2294,7 @@ class App:
     def _place(i, links):
         for l in links:
             for x, y, p in ((l["a"], l["b"], l["bp"]), (l["b"], l["a"], l["ap"])):
-                if x == i and p is not None and not l["approx"]:
+                if x == i and p is not None and not l["approx"] and not l.get("guess"):
                     return y, p
         return None
 
@@ -2381,7 +2545,7 @@ class App:
                     for x, y, p in ((l["a"], l["b"], l["bp"]), (l["b"], l["a"], l["ap"])):
                         if x == i and (n["type"] not in ("switch", "hub") or self.nodes.get(y, {}).get("type") in ("switch", "hub")):
                             pn = next((q["name"] for q in self.nodes.get(y, {}).get("ports", []) if q["i"] == p), "")
-                            rows.append((self.title(y), pn, "no" if l["approx"] else "sì"))
+                            rows.append((self.title(y), pn, "no" if l["approx"] or l.get("guess") else "sì"))
                 for to, port, sure in rows or [("", "", "")]:
                     w.writerow(map(safe, [self.title(i), kinds.get(n["type"], n["type"]), " ".join(n["ips"]),
                                           " ".join(n["macs"][:1]), vendor(n["macs"][0] if n["macs"] else ""), states.get(self.status.get(i, {}).get("s"), ""),
