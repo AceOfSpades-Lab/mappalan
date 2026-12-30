@@ -17,5 +17,5 @@ try:
   pg.click("#tHost");pg.wait_for_timeout(300);print("Host        ",q());pg.screenshot(path=_base.TMP+"/e3.png")
   f("sw-magazzino");print("- magazzino ",q());pg.click("#tHost");print("Host        ",q());pg.click("#tHost");print("Host        ",q())
   pg.evaluate("i=>pick(i,true)",pg.evaluate("S.nodes.find(n=>n.name==='voip-reception').id"));print("ricerca voip-reception:",q())
-  hub=pg.evaluate("parent.get(sel).id");pg.locator('[data-fold="%s"]'%hub).click();print("- non gestito",q()["host"]);b.close()
+  pg.click("#tHost");pg.wait_for_timeout(300);hub=pg.evaluate("parent.get(sel).id");pg.locator('[data-fold="%s"]'%hub).click();print("- non gestito",q()["host"]);b.close()
 finally:srv.kill()

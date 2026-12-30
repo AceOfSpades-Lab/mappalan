@@ -16,22 +16,24 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 
 ## Regole dell'utente
 
-1. **Dopo ogni modifica si pubblica su GitHub** (repository `AceOfSpades-Lab/mappalan`, pubblico), salvo che dica "non caricare". Non si pubblica se le prove falliscono.
+1. **Mai pubblicare senza il suo si'**: dopo ogni modifica si mostra prima un esempio di come viene (foto, o video se c'e' movimento, con la rete inventata), poi si chiede se pubblicare su GitHub (repository `AceOfSpades-Lab/mappalan`, pubblico) e si aspetta la risposta. Vale ogni volta, anche per le correzioni piccole: un si' vale solo per quella modifica. Non si pubblica se le prove falliscono.
 2. **Mai dati di clienti nel repository**: nomi, IP, community, mappe, CSV, immagini di reti vere. File del genere solo in `privato/`, esclusa da git. Le immagini si fanno solo con `prove/rete_demo.py`.
 3. La topologia si ricava **solo** dalla tabella MAC (switch, MAC, porta fisica) degli switch selezionati. Niente LLDP o CDP.
 4. Gli switch si scelgono da un elenco di quelli trovati con SNMP funzionante.
 5. Porte bloccate da STP: fumetto arancione sopra lo switch, con porta e altro capo. Linee gialle tutte dello stesso spessore, che partono dal lato piu' comodo verso l'altro switch (anche dal fumetto), non passano mai sotto uno switch né rientrano in quello di partenza. **Tutte le linee, di ogni colore, sono squadrate**: solo tratti orizzontali e verticali, angoli vivi.
 6. Le porte sono disegnate nell'ordine del frontale vero, non in quello SNMP.
-7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch solo i suoi. Con più di 250 apparati la mappa si apre con tutti i dispositivi chiusi, anche quelli della radice.
+7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch mostra solo i suoi, in un riquadro bianco sopra la mappa (`openDevs`), senza spostare nulla. Prova: `elenco_dispositivi`. Con più di 250 apparati la mappa si apre con tutti i dispositivi chiusi, anche quelli della radice.
 8. Clic su una porta: popup con VLAN untagged e tagged. **Primo clic su uno switch**: solo selezione e dettagli. **Secondo clic sullo stesso switch**: si ingrandisce al centro con i nomi dentro le porte; un altro clic e tutto torna come prima.
 9. Il programma si lancia dal PC di ogni cliente: **un solo profilo per PC**. Si crea con il nome del cliente, ogni modifica si salva da sola, al riavvio si ritrova il profilo da aprire, rinominare o eliminare. Niente "Usa senza salvare" né secondo profilo; più profili si vedono solo se creati da versioni vecchie. Prima di aprirlo non si interroga nulla in rete.
 10. Non chiedere mai password o token. Incollare tabelle ARP o leggere SNMP dal firewall: accantonato per prudenza, non proporlo come attivo.
 11. **Programma autonomo, senza dati finti**: niente rete demo, pulsanti demo o nomi inventati in `sorgenti/`. Stanno solo in `prove/`.
 12. Riquadro **Cambi di porta** in alto a destra sulla mappa, riducibile: ogni porta di switch che si accende, si spegne o viene bloccata da STP.
 13. Ogni switch gestito si trascina da solo, con i suoi dispositivi. **Fra switch gestiti** ogni cavo, **grigio, giallo o blu**, e' a se', segue lo switch, cambia lato di attacco e non si sovrappone agli altri. **Switch non gestiti e dispositivi** restano sulla linea comune che si dirama.
-14. **Gateway**: quello impostato sul PC, riconosciuto dal MAC. Un solo dispositivo "Gateway" con un cavo per ogni porta (12 MAC prima e dopo). Lo switch a cui e' collegato e' la radice, solo alla prima mappa. Se c'e' un secondo apparato gemello (HA) si chiama "Gateway in stand-by".
+14. **Gateway**: quello impostato sul PC, riconosciuto dal MAC. Un solo dispositivo "Gateway" con un cavo per ogni porta (12 MAC prima e dopo). Lo switch a cui e' collegato e' la radice, solo alla prima mappa. Se c'e' un secondo apparato gemello (HA) si chiama "Gateway in stand-by". I suoi cavi viaggiano in fascio, vicinissimi fra loro, si aprono solo accanto al gateway e li', sul cavo, c'e' il nome della porta dello switch.
 
 ## Pubblicare
+
+Solo dopo aver mostrato l'esempio e ricevuto il si' dell'utente (regola 1).
 
 1. Aumenta `VERSION` in `core.py` e "Versione" in `page.html`, poi `python build.py`.
 2. `python prove/tutte.py` (circa 6 minuti, serve `pip install playwright` e Chrome installato).
@@ -55,6 +57,7 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 - Gli apparati possono mandare valori anomali: usare `nums()` per i numeri e `quad()` per gli IP.
 - Cambi di porta (`portlog`, `port_change`): li rileva solo il monitoraggio; la scansione lascia lo stato vecchio alle porte cambiate e sveglia il monitoraggio, cosi' nessun cambio si perde o si ripete. Prova: `cambi_porte`.
 - Percorsi dei cavi (`findRoutes`): una griglia comune a cavi grigi, gialli e blu; un punto occupato si puo' solo incrociare ad angolo retto. Mentre si trascina si rifanno solo i cavi toccati. I percorsi si riusano finche' la disposizione non cambia, ma `l` va sempre ripreso dai dati nuovi, altrimenti i cavi blu spariscono (prova: `cavi_aggiornati`). `offsets`: [x, y] dello switch, piu' [x, y] del ramo per le mappe vecchie. Prova: `connettori`.
+- Fascio dei cavi del gateway (`ribbons`): un percorso solo, largo quanto il fascio, da cui si ricavano i cavi paralleli; si calcola prima degli altri, che lo possono solo incrociare. Se non ci sta, cavi singoli come prima. Prova: `fascio_gateway`.
 - Switch sistemati a mano (`keep`, `held` nella pagina, `anchor` nel programma): gli spostamenti valgono rispetto alla disposizione automatica, quindi quando si aggiunge o toglie uno switch o cambia la radice si ricalcolano, e gli altri restano fermi. Prova: `posizioni_ferme`.
 - IP probabile di uno switch non gestito (`find_hidden`): solo se il MAC e' di un produttore di switch (`makes_switches`: elenchi `NETGEAR` e `MAYBE`, o prefisso di uno switch gia' riconosciuto), mai VMware e simili. Se manca una marca di switch, aggiungerla li'. Prova: `ip_probabile`.
 - Gateway (`mark_gateway`, `quiet_ports`): in HA l'unita' attiva usa MAC virtuali, uno per porta, e a volte anche i fisici sulla stessa porta (sembrerebbe uno switch non gestito); quella in stand-by solo i fisici. E' stand-by un gruppo dello stesso produttore (o con il prefisso dei MAC fisici dell'attivo: l'elenco dei produttori puo' non conoscerlo), senza IP nelle stesse reti, con MAC vicini, tanti quanti quelli del gateway o i suoi fisici, e con le stesse VLAN. Dove tace si cercano porte accese e senza MAC (`quiet`) con le stesse VLAN: `guess` se il numero torna, o se fra piu' candidate una ha lo stesso numero di porta e almeno due coppie viste seguono la regola (`same`), altrimenti `maybe`. Prova: `gateway`.
@@ -62,6 +65,6 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Stato (30 dicembre 2026)
 
-- Pubblicata la 3.32 (porte probabili dello stand-by: a parita' di VLAN vale lo stesso numero di porta). Da confermare con una scansione vera: porte probabili dello stand-by. Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.33 (cavi del gateway in fascio, dispositivi del + in un riquadro sopra la mappa). Da confermare con una scansione vera: porte probabili dello stand-by. Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.
