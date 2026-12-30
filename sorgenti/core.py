@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.31"
+VERSION = "3.32"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -1311,27 +1311,40 @@ def quiet_ports(nodes, links, gid, spare):
     Il gateway in stand-by puo' tacere su qualche porta, e allora nessuno switch ne vede il MAC. Le due unita' sono cablate
     uguali: per ogni porta di quello attivo senza la gemella si cercano le porte accese, senza MAC e con le stesse VLAN.
     Se sono tante quante ne mancano si collegano come probabili (guess), altrimenti restano solo elencate (maybe).
+    Fra piu' candidate vale quella con lo stesso numero (3/22 e 1/22), ma solo se almeno due coppie gia' viste fra quelle
+    stesse unita' o switch seguono la regola (same).
     """
     port = lambda s, i: next((p for p in nodes[s].get("ports", ()) if p["i"] == i), None)
     real = lambda p: p and p["type"] in (6, 117, 62, 69) and not p["logical"] and not p["lag"]
     vlans = lambda p: (p["untag"], p["tag"]) if p["untag"] or p["tag"] else (str(p["pvid"] or ""), "")
-    taken, use = set(), {gid: [], spare: []}
+    taken, use, at = set(), {gid: [], spare: []}, {gid: [], spare: []}
+
+    def spot(s, i):                                   # "3/22" -> (switch e "3/", 22)
+        x = re.match(r"(.*?)(\d+)$", port(s, i)["name"])
+        return ((s, x.group(1)), int(x.group(2))) if x else ((s, i), None)
     for l in links:
         for me, s, i in ((l["b"], l["a"], l["ap"]), (l["a"], l["b"], l["bp"])):
             taken.add((s, i))
             if me in use and nodes[s]["snmp"] and real(port(s, i)):
                 use[me].append((s, vlans(port(s, i))))
+                at[me].append((spot(s, i), vlans(port(s, i))))
     miss = collections.Counter(v for s, v in use[gid] if any(v))
     miss.subtract(v for s, v in use[spare])
     where = sorted({s for u in use.values() for s, v in u})
+    pairs = collections.Counter((a[0], b[0]) for a, v in at[gid] for b, w in at[spare]
+                                if v == w and any(v) and a[0] != b[0] and a[1] is not None and a[1] == b[1])
+    twins = [k for k, n in pairs.items() if n >= 2]
     maybe = []
     for v, n in sorted(miss.items()):
         if n < 1:
             continue
         found = [(s, p["i"]) for s in where for p in nodes[s]["ports"] if real(p) and p["quiet"] and p["oper"] == 1 and
                  p["admin"] != 2 and p["stp"] != 2 and (s, p["i"]) not in taken and vlans(p) == v]
-        if len(found) == n:
-            links += [dict(a=s, ap=i, b=spare, bp=None, via="mac", approx=False, gw=True, guess=True) for s, i in found]
+        alike = [f for f in found if any(w == v and (a[0], spot(*f)[0]) in twins and a[1] == spot(*f)[1] for a, w in at[gid])]
+        same = len(found) > n and len(alike) == n
+        if same or len(found) == n:
+            links += [dict(a=s, ap=i, b=spare, bp=None, via="mac", approx=False, gw=True, guess=True, same=same)
+                      for s, i in (alike if same else found)]
         else:
             maybe.append(dict(vlan=" + ".join(x for x in (v[0], v[1] and "tagged " + v[1]) if x), miss=n, ports=found[:12], more=len(found) > 12))
     nodes[spare]["maybe"] = maybe

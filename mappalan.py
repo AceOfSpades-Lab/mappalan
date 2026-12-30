@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.31"
+VERSION = "3.32"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -1311,27 +1311,40 @@ def quiet_ports(nodes, links, gid, spare):
     Il gateway in stand-by puo' tacere su qualche porta, e allora nessuno switch ne vede il MAC. Le due unita' sono cablate
     uguali: per ogni porta di quello attivo senza la gemella si cercano le porte accese, senza MAC e con le stesse VLAN.
     Se sono tante quante ne mancano si collegano come probabili (guess), altrimenti restano solo elencate (maybe).
+    Fra piu' candidate vale quella con lo stesso numero (3/22 e 1/22), ma solo se almeno due coppie gia' viste fra quelle
+    stesse unita' o switch seguono la regola (same).
     """
     port = lambda s, i: next((p for p in nodes[s].get("ports", ()) if p["i"] == i), None)
     real = lambda p: p and p["type"] in (6, 117, 62, 69) and not p["logical"] and not p["lag"]
     vlans = lambda p: (p["untag"], p["tag"]) if p["untag"] or p["tag"] else (str(p["pvid"] or ""), "")
-    taken, use = set(), {gid: [], spare: []}
+    taken, use, at = set(), {gid: [], spare: []}, {gid: [], spare: []}
+
+    def spot(s, i):                                   # "3/22" -> (switch e "3/", 22)
+        x = re.match(r"(.*?)(\d+)$", port(s, i)["name"])
+        return ((s, x.group(1)), int(x.group(2))) if x else ((s, i), None)
     for l in links:
         for me, s, i in ((l["b"], l["a"], l["ap"]), (l["a"], l["b"], l["bp"])):
             taken.add((s, i))
             if me in use and nodes[s]["snmp"] and real(port(s, i)):
                 use[me].append((s, vlans(port(s, i))))
+                at[me].append((spot(s, i), vlans(port(s, i))))
     miss = collections.Counter(v for s, v in use[gid] if any(v))
     miss.subtract(v for s, v in use[spare])
     where = sorted({s for u in use.values() for s, v in u})
+    pairs = collections.Counter((a[0], b[0]) for a, v in at[gid] for b, w in at[spare]
+                                if v == w and any(v) and a[0] != b[0] and a[1] is not None and a[1] == b[1])
+    twins = [k for k, n in pairs.items() if n >= 2]
     maybe = []
     for v, n in sorted(miss.items()):
         if n < 1:
             continue
         found = [(s, p["i"]) for s in where for p in nodes[s]["ports"] if real(p) and p["quiet"] and p["oper"] == 1 and
                  p["admin"] != 2 and p["stp"] != 2 and (s, p["i"]) not in taken and vlans(p) == v]
-        if len(found) == n:
-            links += [dict(a=s, ap=i, b=spare, bp=None, via="mac", approx=False, gw=True, guess=True) for s, i in found]
+        alike = [f for f in found if any(w == v and (a[0], spot(*f)[0]) in twins and a[1] == spot(*f)[1] for a, w in at[gid])]
+        same = len(found) > n and len(alike) == n
+        if same or len(found) == n:
+            links += [dict(a=s, ap=i, b=spare, bp=None, via="mac", approx=False, gw=True, guess=True, same=same)
+                      for s, i in (alike if same else found)]
         else:
             maybe.append(dict(vlan=" + ".join(x for x in (v[0], v[1] and "tagged " + v[1]) if x), miss=n, ports=found[:12], more=len(found) > 12))
     nodes[spare]["maybe"] = maybe
@@ -2980,7 +2993,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.31">MappaLAN</h1>
+ <h1 title="Versione 3.32">MappaLAN</h1>
  <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -3350,7 +3363,7 @@ function draw(){
  for(const{w,R}of tree){if(blockedLink(w.l))write(R,"bloccato da STP",{fill:"var(--warn)"});const t=w.s2.t;if(t&&Math.max(t.t[0],t.t[1])>=1000)write(R,"↓"+rate(t.t[0])+" ↑"+rate(t.t[1]),{fill:"var(--ink)"})}
  for(const l of extra){const a=pos.get(l.a),b=pos.get(l.b);if(!a||!b)continue;const s=wireStyle(l),w=ways.find(r=>r.side&&r.l===l),way=w.pts;
   Y.append(sv("path",{d:squarePath(way),fill:"none",stroke:l.gw?s.c:l.second?"var(--accent)":"var(--warn)","stroke-width":s.w,"stroke-dasharray":l.guess?"3 4":l.gw?null:"7 4","data-extra":1,"data-cable":w.key}));
-  if(l.guess)Y.lastChild.append(sv("title",{},title(N.get(l.a))+" "+pname(N.get(l.a),l.ap)+" ↔ "+title(N.get(l.b))+": probabile, porta accesa, stesse VLAN, nessun MAC"));
+  if(l.guess)Y.lastChild.append(sv("title",{},title(N.get(l.a))+" "+pname(N.get(l.a),l.ap)+" ↔ "+title(N.get(l.b))+": probabile, porta accesa, stesse VLAN, nessun MAC"+(l.same?", stesso numero di porta come le altre coppie":"")));
   if(!l.gw)for(const{x,y}of[w.s,w.t])T.append(sv("circle",{cx:x,cy:y,r:3.5,fill:l.second?"var(--accent)":"var(--warn)"}))}
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of pos.values()){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x+p.w+(p.b?40:0));y0=Math.min(y0,p.cy-p.h/2-(p.up||0));y1=Math.max(y1,p.cy+p.h/2+(p.dn||0)+(p.b?30:0))}
  for(const w of ways)for(const[x,y]of w.pts){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}
@@ -3491,7 +3504,7 @@ function details(){
  const dl=el("dl"),row=(k,...v)=>v[0]&&dl.append(el("dt",{textContent:k}),el("dd",{},...v));
  if(n.type!=="hub")row("Stato",dot(s?.s||""),(STATE[s?.s]||(n.ip?"In attesa di controllo":"Nessun indirizzo IP noto"))+(s?.rtt!=null?" · "+String(s.rtt).replace(".",",")+" ms":""));
  row("IP",n.ips.slice(0,6).join(", ")+(n.ips.length>6?" e altri "+(n.ips.length-6):""));row("MAC",n.macs[0]);if(isGate(n)&&n.macs.length>1)row("Altre interfacce",n.macs.slice(1).join(", "));row("Produttore",n.vendor);
- if(!isSw(n))neighbours(n.id).slice(0,isGate(n)?24:6).forEach(x=>row("Collegato a",goTo(N.get(x.o)),x.his!=null?" porta "+pname(N.get(x.o),x.his):"",x.l.guess?" (probabile: porta accesa, stesse VLAN, nessun MAC)":x.l.approx?" (posizione probabile)":""));
+ if(!isSw(n))neighbours(n.id).slice(0,isGate(n)?24:6).forEach(x=>row("Collegato a",goTo(N.get(x.o)),x.his!=null?" porta "+pname(N.get(x.o),x.his):"",x.l.guess?" (probabile: porta accesa, stesse VLAN, nessun MAC"+(x.l.same?", stesso numero di porta come le altre coppie":"")+")":x.l.approx?" (posizione probabile)":""));
  for(const m of n.maybe||[])row("Da verificare",(m.ports.length?"VLAN "+m.vlan+(m.miss===1?": manca una porta, candidate ":": mancano "+m.miss+" porte, candidate ")+m.ports.map(([s,i])=>title(N.get(s))+" "+pname(N.get(s),i)).join(", ")+(m.more?" e altre":""):"VLAN "+m.vlan+": nessuna porta accesa e senza MAC. Controlla che il cavo ci sia"));
  row("VLAN",n.vlan&&String(n.vlan));row("Descrizione",n.descr);row("Luogo",n.location);if(n.last)row("Visto",when(n.last));d.append(dl);
  const acts=el("div",{className:"acts"});

@@ -74,7 +74,7 @@ def uno(d): ignoti(d); d.h["fw-porta5"] = ("", "00:1b:21:44:55:34")
 a = rete(PORTE + [("sw-core", 90, 1), ("sw-core", 70, 1)], uno); dico("un solo apparato sconosciuto sulla porta: resta a parte", (riserva(a), len(porte(a))), (None, 3))
 a = rete(PORTE + [("sw-core", 90, 1), ("sw-magazzino", 3, 1)], gemello(["38:c0:ea:11:22:0e", "38:c0:ea:11:22:0f"])); HA = a
 dico("HA: riserva su un altro switch", [len([l for l in a.links if n["id"] in (l["a"], l["b"])]) for n in a.nodes.values() if n.get("standby")], [2])
-nd = {"s": dict(id="s", type="switch", snmp=True, macs=["02:00:00:00:00:01"], ips=[], ports=[dict(i=k, heard=v, type=6, logical=False, lag=None, untag=v, tag="", pvid=None, quiet=False, oper=1, admin=1, stp=5) for k, v in ((1, "10"), (2, "20"), (3, "10"), (4, "99"))])}
+nd = {"s": dict(id="s", type="switch", snmp=True, macs=["02:00:00:00:00:01"], ips=[], ports=[dict(i=k, name="P%d" % k, heard=v, type=6, logical=False, lag=None, untag=v, tag="", pvid=None, quiet=False, oper=1, admin=1, stp=5) for k, v in ((1, "10"), (2, "20"), (3, "10"), (4, "99"))])}
 for i, x in (("g", "00:09:0f:09:05:01"), ("h", "00:09:0f:09:05:02"), ("p", "38:c0:ea:11:22:0e"), ("q", "38:c0:ea:11:22:0f")): nd[i] = dict(id=i, type="host", snmp=False, macs=[x], ips=[], name="", ports=[])
 import copy
 n2 = copy.deepcopy(nd); n2["h"]["ips"] = ["192.168.10.1"]; ls = [dict(a="s", ap=k + 1, b=i, bp=None, via="mac", approx=False) for k, i in enumerate("ghpq")]
@@ -106,6 +106,11 @@ dico("porta muta con la stessa VLAN: probabile", probabili(rete(HA6, con_vlan({8
 MUTA = a = rete(HA6, con_vlan({86: 100})); dico("  non e' un gateway attivo in piu'", len(porte(a)), 3)
 dico("due candidate per una porta: solo elencate", probabili(rete(HA6, con_vlan({86: 100, 84: 100}))), ([], [("100", ["D12", "D14"])]))
 dico("altra VLAN: nessuna candidata", probabili(rete(HA6, con_vlan({86: 55}))), ([], [("100", [])]))
+HA7, V7 = PORTE + [("sw-core", 70, 1), ("sw-core", 68, 1)], {96: 100, 94: 300, 92: 70, 70: 300, 68: 70}    # D22-C22 e D20-C20: stesso numero
+dico("due candidate, coppie con lo stesso numero: vale quella", probabili(rete(HA7, con_vlan({72: 100, 84: 100}, V7))), (["C24"], []))
+dico("  nessuna ha lo stesso numero: solo elencate", probabili(rete(HA7, con_vlan({86: 100, 84: 100}, V7))), ([], [("100", ["D12", "D14"])]))
+dico("  coppie senza una regola: solo elencate", probabili(rete(HA6, con_vlan({72: 100, 84: 100}))), ([], [("100", ["C24", "D12"])]))
+dico("  una sola candidata con un altro numero: probabile", probabili(rete(HA7, con_vlan({86: 100}, V7))), (["D14"], []))
 def nel_core(d): d.gateway = lambda: d.sw["sw-core"][0]
 a = rete(TRE, nel_core); dico("gateway = switch gestito", [n["name"] for n in a.nodes.values() if n.get("gateway")], ["sw-core"]); dico("  radice", radice(a), "sw-core")
 def ignoto(d): d.gateway = lambda: ""
