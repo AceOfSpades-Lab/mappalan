@@ -123,6 +123,7 @@ def foto(a, nome, controlli):
         pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close());setHosts(false);layout();draw()"); pg.locator("#view [data-id]", has_text="stand-by").first.click(); pg.evaluate("fit()"); pg.wait_for_timeout(400)
         pg.screenshot(path=_base.TMP + "/" + nome); controlli(pg); b.close()
 def con_probabile(pg):
+    dico("scritta sul cavo", pg.locator("#view [data-side-label]", has_text="D14").all_text_contents(), ["D14?"]); dico("spiegazione", "probabile" in pg.locator("#view path[data-extra] title").first.text_content(), True)
     dico("tratteggiato", pg.locator('#view path[stroke-dasharray="3 4"]').count(), 1); dico("storti", pg.evaluate(STORTE), 0)
     dico("sovrapposti", pg.evaluate("findRoutes().filter(w=>w.soft).length"), 0); dico("dettagli", pg.locator("#det").text_content().count("(probabile"), 1)
 foto(MUTA, "gateway_4.png", con_probabile)

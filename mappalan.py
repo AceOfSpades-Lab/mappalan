@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.28"
+VERSION = "3.29"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2956,7 +2956,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.28">MappaLAN</h1>
+ <h1 title="Versione 3.29">MappaLAN</h1>
  <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -3318,7 +3318,7 @@ function draw(){
  /* gialli e blu: la porta vicino a ciascun capo, dovunque sia attaccato */
  const ends=(w,A,ai,B,bi,at,k)=>{for(const[P,t,id,i]of[[w.pts,A,w.a,ai],[[...w.pts].reverse(),B,w.b,bi]]){const q=t&&lab.place(P,t,.6);if(q)YL.append(sv("text",{x:q[0],y:q[1],...halo,"font-weight":600,...at,...hot(id,i),[k]:1},t))}};
  for(const w of ways){const l=w.l;if(w.kind==="stp")ends(w,l.port,l.i,l.far,l.e,{fill:"var(--stp)"},"data-stp-label");
-  else if(w.side)ends(w,pname(N.get(l.a),l.ap)+(l.guess?" probabile":""),l.ap,pname(N.get(l.b),l.bp),l.bp,{fill:l.gw?"var(--soft)":l.second?"var(--accent)":"var(--warn)",...(l.gw?{"font-weight":400}:{})},"data-side-label")}
+  else if(w.side)ends(w,pname(N.get(l.a),l.ap)+(l.guess?"?":""),l.ap,pname(N.get(l.b),l.bp),l.bp,{fill:l.gw?"var(--soft)":l.second?"var(--accent)":"var(--warn)",...(l.gw?{"font-weight":400}:{})},"data-side-label")}
  const tree=ways.filter(w=>w.kind==="tree").map(w=>({w,A:pname(N.get(w.a),parent.get(w.b).pp),B:pname(N.get(w.b),parent.get(w.b).cp),R:[...w.pts].reverse()}));
  for(const{w,A,B}of tree){const s=wireStyle(w.l,st(w.b)==="down",w.a),e=sv("path",{d:squarePath(w.pts),fill:"none",stroke:s.c,"stroke-width":s.w,"stroke-dasharray":w.l.approx||w.l.guess?"3 4":null,"data-cable":w.key,"data-from":w.a,"data-to":w.b});
   e.append(sv("title",{},title(N.get(w.a))+(A?" ("+A+")":"")+" ↔ "+title(N.get(w.b))+(B?" ("+B+")":"")));C.append(e);w.s2=s}
@@ -3326,6 +3326,7 @@ function draw(){
  for(const{w,R}of tree){if(blockedLink(w.l))write(R,"bloccato da STP",{fill:"var(--warn)"});const t=w.s2.t;if(t&&Math.max(t.t[0],t.t[1])>=1000)write(R,"↓"+rate(t.t[0])+" ↑"+rate(t.t[1]),{fill:"var(--ink)"})}
  for(const l of extra){const a=pos.get(l.a),b=pos.get(l.b);if(!a||!b)continue;const s=wireStyle(l),w=ways.find(r=>r.side&&r.l===l),way=w.pts;
   Y.append(sv("path",{d:squarePath(way),fill:"none",stroke:l.gw?s.c:l.second?"var(--accent)":"var(--warn)","stroke-width":s.w,"stroke-dasharray":l.guess?"3 4":l.gw?null:"7 4","data-extra":1,"data-cable":w.key}));
+  if(l.guess)Y.lastChild.append(sv("title",{},title(N.get(l.a))+" "+pname(N.get(l.a),l.ap)+" ↔ "+title(N.get(l.b))+": probabile, porta accesa, stesse VLAN, nessun MAC"));
   if(!l.gw)for(const{x,y}of[w.s,w.t])T.append(sv("circle",{cx:x,cy:y,r:3.5,fill:l.second?"var(--accent)":"var(--warn)"}))}
  let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of pos.values()){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x+p.w+(p.b?40:0));y0=Math.min(y0,p.cy-p.h/2-(p.up||0));y1=Math.max(y1,p.cy+p.h/2+(p.dn||0)+(p.b?30:0))}
  for(const w of ways)for(const[x,y]of w.pts){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}

@@ -61,6 +61,6 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Stato (30 dicembre 2026)
 
-- Pubblicata la 3.28 (gateway e gateway in stand-by con i loro cavi). Da confermare con una scansione vera: porte probabili dello stand-by. Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.29 (gateway e gateway in stand-by con i loro cavi; "?" sulle porte probabili). Da confermare con una scansione vera: porte probabili dello stand-by. Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.
