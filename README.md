@@ -133,7 +133,7 @@ Richiede Python 3.8 o successivo, nessuna dipendenza.
 1. **Impostazioni**: indirizzi da analizzare e community SNMP (v1 o v2c, sola lettura). Con **+** aggiungi altre reti e altre community.
 2. **Cerca switch**, poi seleziona quelli da usare.
 3. **Crea la mappa**. In **Tabella MAC** trovi i dati da cui è ricavata.
-4. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch apre l'elenco dei suoi in un riquadro sopra la mappa. Clic su una porta per le sue VLAN, clic su uno switch per i dettagli, un secondo clic per ingrandirlo con i nomi dentro le porte; un altro clic e torna la mappa.
+4. La mappa si apre con i soli switch. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch apre l'elenco dei suoi in un riquadro sopra la mappa. Clic su una porta per le sue VLAN, clic su uno switch per i dettagli, un secondo clic per ingrandirlo con i nomi dentro le porte; un altro clic e torna la mappa.
    Trascina uno switch per spostarlo con i suoi dispositivi: i cavi verso gli altri switch lo seguono. **Riordina** rimette tutto a posto.
 5. **Cambi di porta**, in alto a destra: le porte degli switch che si accendono, si spengono o vengono bloccate da Spanning Tree, con ora e dispositivo collegato. Un cambio più breve dell'intervallo di controllo (30 secondi, si cambia nelle impostazioni) può sfuggire.
 
@@ -147,7 +147,7 @@ Switch, dispositivi e porte di ogni collegamento. In arancione le porte bloccate
 
 ### Solo gli switch
 
-**Host** nasconde tutti i dispositivi, il **+** accanto a uno switch apre l'elenco dei suoi in un riquadro, senza spostare la mappa. Con un clic su uno switch vedi a destra stato, porte, dispositivi collegati e traffico.
+**Host** nasconde tutti i dispositivi, il **+** accanto a uno switch apre l'elenco dei suoi in un riquadro, senza spostare la mappa, comprese le porte accese dove non si vede nessun dispositivo e quelle verso gli altri switch. Con un clic su uno switch vedi a destra stato, porte, dispositivi collegati e traffico.
 
 ![Mappa con i soli switch e i dettagli di uno](immagini/solo-switch.png)
 
@@ -193,7 +193,7 @@ In alto a destra: le porte che si accendono, si spengono o vengono bloccate, con
 
 ### Reti e community
 
-Con **+** aggiungi altre reti e altre community: su ogni switch viene usata quella che funziona.
+Con **+** aggiungi altre reti e altre community, ognuna con la sua versione (v2c o v1): su ogni switch viene usata quella che funziona. MappaLAN prova prima la versione scelta, poi l'altra.
 
 ![Impostazioni con più reti da analizzare](immagini/impostazioni.png)
 

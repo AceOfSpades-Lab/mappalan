@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.33"
+VERSION = "3.34"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -181,15 +181,21 @@ def snmp_v3_active(ip, port=161):
 class RealNet:
     """Accesso alla rete vera: SNMP, ping, ARP, nomi."""
 
-    def __init__(self, version="2c", port=161, vers=None, bulk=None):
+    def __init__(self, version="2c", port=161, vers=None, bulk=None, prefer=None):
         self.v = 0 if version == "1" else 1
+        self.prefer = prefer or {}                    # versione scelta per ciascuna community
         self.port = port
         self.vers = {} if vers is None else vers      # versione che funziona per ciascun IP
         self.bulk, self.dead = {} if bulk is None else bulk, set()
 
+    def order(self, community):
+        """Prima la versione scelta per quella community, poi l'altra."""
+        v = self.prefer.get(community, self.v)
+        return v, 1 - v
+
     def probe(self, ip, community, known=True):
         """Prova entrambe le versioni SNMP e ricorda quella che risponde."""
-        for v in (self.v, 1 - self.v):
+        for v in self.order(community):
             for pdu, oid in ((0, SYS + (2, 0)), (1, SYS)):
                 r = snmp_request(ip, community, pdu, [oid], v, timeout=2.0 if known else 1.2,
                                  retries=3 if known else 1, port=self.port)
@@ -204,7 +210,7 @@ class RealNet:
         """Prima community che funziona. Le prova tutte nello stesso momento: chi non ha SNMP costa pochi secondi."""
         todo, hits = {}, set()
         for c in comms:
-            for v in (self.v, 1 - self.v):
+            for v in self.order(c):
                 rid = random.randint(1, 0x7FFFFFFF)
                 body = enc_int(rid) + enc_int(0) * 2 + tlv(0x30, tlv(0x30, enc_oid(SYS + (2, 0)) + b"\x05\x00"))
                 todo[rid] = c, tlv(0x30, enc_int(v) + tlv(4, c.encode()) + tlv(0xA0, body))
@@ -236,14 +242,14 @@ class RealNet:
         return next((c for c in comms if c in hits and self.probe(ip, c)), None)
 
     def get(self, ip, community, oid):
-        r = snmp_request(ip, community, 0, [oid], self.vers.get(ip, self.v), port=self.port)
+        r = snmp_request(ip, community, 0, [oid], self.vers.get(ip, self.order(community)[0]), port=self.port)
         if not r or r[0][1] is END:
             return None
         return r[0][1]
 
     def walk(self, ip, community, base, limit=60000):
         out, seen, cur, n = [], set(), base, len(base)
-        v = self.vers.get(ip, self.v)
+        v = self.vers.get(ip, self.order(community)[0])
         size = self.bulk.get(ip, 25) if v else 1
         if ip in self.dead:
             return out
@@ -1829,7 +1835,7 @@ class App:
 
     @property
     def net(self):
-        return RealNet(self.settings["version"], self.snmp_port, self.vers, self.bulk)
+        return RealNet("2c", self.snmp_port, self.vers, self.bulk, self._prefer())
 
     # --- clienti: ognuno ha il suo file, cosi' indirizzi, community e mappe non si mescolano mai
     def clients(self):
@@ -2040,6 +2046,11 @@ class App:
 
     def _comms(self):
         return [c.strip() for c in self.settings["communities"].split(",") if c.strip()] or ["public"]
+
+    def _prefer(self):
+        """{community: 0 v1, 1 v2c}. Le versioni sono nello stesso ordine delle community; una sola vale per tutte."""
+        vv = [v.strip() for v in self.settings["version"].split(",")]
+        return {c: 0 if (vv[k] if k < len(vv) else vv[0]) == "1" else 1 for k, c in enumerate(self._comms())}
 
     def _prober(self, net, alive):
         """Trova la community che funziona, partendo da quella gia' nota."""
@@ -2526,7 +2537,9 @@ class App:
             new["smtp"]["port"] = int(new["smtp"]["port"])
         except (TypeError, ValueError):
             raise ValueError("Intervalli e porta devono essere numeri.")
-        if new["version"] not in ("1", "2c"):
+        new["version"], new["communities"] = str(new["version"]), str(new["communities"])
+        vv, cc = [v.strip() for v in new["version"].split(",")], [c for c in new["communities"].split(",") if c.strip()]
+        if any(v not in ("1", "2c") for v in vv) or len(vv) not in (1, len(cc)):
             raise ValueError("Versione SNMP non valida.")
         with self.lock:
             self.settings = new

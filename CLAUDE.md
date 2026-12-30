@@ -22,7 +22,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 4. Gli switch si scelgono da un elenco di quelli trovati con SNMP funzionante.
 5. Porte bloccate da STP: fumetto arancione sopra lo switch, con porta e altro capo. Linee gialle tutte dello stesso spessore, che partono dal lato piu' comodo verso l'altro switch (anche dal fumetto), non passano mai sotto uno switch né rientrano in quello di partenza. **Tutte le linee, di ogni colore, sono squadrate**: solo tratti orizzontali e verticali, angoli vivi.
 6. Le porte sono disegnate nell'ordine del frontale vero, non in quello SNMP.
-7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch mostra solo i suoi, in un riquadro bianco sopra la mappa (`openDevs`), senza spostare nulla. Prova: `elenco_dispositivi`. Con più di 250 apparati la mappa si apre con tutti i dispositivi chiusi, anche quelli della radice.
+7. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch mostra solo i suoi, in un riquadro bianco sopra la mappa (`openDevs`), senza spostare nulla. L'elenco comprende le porte accese dove lo switch non vede nessun MAC (`silent`) e i cavi verso gli altri switch (`cables`); il numero del + conta solo dispositivi e porte mute. Prove: `elenco_dispositivi`, `porte_mute`. La mappa si apre **sempre con i soli switch**, in ogni rete; se si accende Host la scelta resta nel browser, tranne sopra i 250 apparati. Prova: `pulsante_host`.
 8. Clic su una porta: popup con VLAN untagged e tagged. **Primo clic su uno switch**: solo selezione e dettagli. **Secondo clic sullo stesso switch**: si ingrandisce al centro con i nomi dentro le porte; un altro clic e tutto torna come prima.
 9. Il programma si lancia dal PC di ogni cliente: **un solo profilo per PC**. Si crea con il nome del cliente, ogni modifica si salva da sola, al riavvio si ritrova il profilo da aprire, rinominare o eliminare. Niente "Usa senza salvare" né secondo profilo; più profili si vedono solo se creati da versioni vecchie. Prima di aprirlo non si interroga nulla in rete.
 10. Non chiedere mai password o token. Incollare tabelle ARP o leggere SNMP dal firewall: accantonato per prudenza, non proporlo come attivo.
@@ -45,7 +45,7 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Da sapere sul codice
 
-- SNMP scritto a mano, v1 e v2c; della v3 si rileva solo la presenza.
+- SNMP scritto a mano, v1 e v2c; della v3 si rileva solo la presenza. `version` e' un elenco parallelo a `communities` (un valore solo vale per tutte, come nei profili vecchi): e' la versione provata per prima, l'altra si prova comunque. Prova: `piu_reti`.
 - Sugli HP la tabella MAC riporta il FID, non la VLAN: si converte con dot1qVlanFdbId.
 - "Switch non gestito" fra due switch: attenzione ai falsi dovuti a dispositivi che si spostano. Ci sono filtri (anche per VLAN, su tutta la rete: `restless`) e una seconda lettura dopo 20 secondi (`_confirm`). Prova: `vlan_mobile`.
 - Due switch possono avere un cavo per ogni rete (bridge separati sui MikroTik, VLAN su porte diverse) e vedersi su piu' porte: l'albero segue la rete di gestione, gli altri sono "secondi cavi" (`second`). Prova: `reti_separate`.
@@ -65,6 +65,6 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 ## Stato (30 dicembre 2026)
 
-- Pubblicata la 3.33 (cavi del gateway in fascio, dispositivi del + in un riquadro sopra la mappa). Da confermare con una scansione vera: porte probabili dello stand-by. Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
+- Pubblicata la 3.34 (mappa aperta con i soli switch, elenco del + con tutte le porte accese, versione SNMP per community). Da confermare con una scansione vera: porte probabili dello stand-by. Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

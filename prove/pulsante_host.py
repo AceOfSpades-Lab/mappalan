@@ -11,6 +11,10 @@ try:
   idd=lambda n:pg.evaluate("n=>S.nodes.find(x=>x.name===n).id",n)
   f=lambda n:pg.locator('[data-fold="%s"]'%idd(n)).click()
   xy=lambda n:pg.evaluate("i=>{const p=pos.get(i);return [Math.round(p.x*view.k+view.x),Math.round(p.cy*view.k+view.y)]}",idd(n))
+  # al primo avvio solo gli switch; se si accende Host, la scelta resta
+  assert pg.evaluate("localStorage.getItem('hosts')") is None and q()["host"]==0 and q()["aperti"]==[] and q()["premuto"]=="false",q()
+  assert pg.evaluate("S.nodes.filter(isBox).every(n=>pos.has(n.id))");pg.screenshot(path=_base.TMP+"/e0.png");print("primo avvio ",q())
+  pg.click("#tHost");pg.reload();pg.wait_for_function("S.nodes.length>0&&pos.size>0");pg.wait_for_timeout(500);assert q()["host"]>0 and q()["premuto"]=="true",q()
   print("inizio      ",q());pg.click("#tHost");pg.wait_for_timeout(300);print("Host        ",q());pg.screenshot(path=_base.TMP+"/e1.png")
   a=xy("sw-uffici-p1");f("sw-uffici-p1");pg.wait_for_timeout(300);print("+ uffici-p1 ",q(),"fermo:",a==xy("sw-uffici-p1"));pg.evaluate("fit()");pg.wait_for_timeout(300);pg.screenshot(path=_base.TMP+"/e2.png")
   f("sw-produzione");print("+ produzione",q());f("sw-uffici-p1");print("- uffici-p1 ",q());pg.wait_for_timeout(3500);print("dopo aggiorn.",q())

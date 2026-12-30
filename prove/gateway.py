@@ -123,7 +123,7 @@ with sync_playwright() as p:
     pg.goto("http://127.0.0.1:%d" % srv.server_port); pg.wait_for_function("S.nodes.length>0"); pg.wait_for_timeout(600); pg.evaluate("document.querySelector('#dPick').open&&document.querySelector('#dPick').close()"); pg.wait_for_timeout(300)
     G = "S.nodes.find(isGate).id"; CAVI = "findRoutes().filter(w=>w.a===%s||w.b===%s)" % (G, G)
     dico("cavi disegnati", pg.evaluate(CAVI + ".length"), 4); dico("storti", pg.evaluate(STORTE), 0); dico("sovrapposti", pg.evaluate("findRoutes().filter(w=>w.soft).length"), 0)
-    pg.evaluate("fit()"); pg.wait_for_timeout(300); pg.screenshot(path=_base.TMP + "/gateway_1.png")
+    pg.evaluate("setHosts(true);layout();draw();fit()"); pg.wait_for_timeout(300); pg.screenshot(path=_base.TMP + "/gateway_1.png")
     pg.evaluate("setHosts(false);layout();draw();fit()"); dico("visibile anche con Host spento", pg.evaluate("pos.has(%s)" % G), True)
     dico("a sinistra della radice", pg.evaluate("pos.get(%s).x<pos.get(S.root).x" % G), True); dico("conta degli switch", pg.locator("#counts").text_content().split(" ")[0], "5")
     pg.locator('#view [data-id]', has_text="Gateway").first.click(); pg.wait_for_timeout(300); pg.screenshot(path=_base.TMP + "/gateway_2.png"); dico("dettagli", pg.locator("#det").text_content().count("porta"), 4)

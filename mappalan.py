@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.33"
+VERSION = "3.34"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -181,15 +181,21 @@ def snmp_v3_active(ip, port=161):
 class RealNet:
     """Accesso alla rete vera: SNMP, ping, ARP, nomi."""
 
-    def __init__(self, version="2c", port=161, vers=None, bulk=None):
+    def __init__(self, version="2c", port=161, vers=None, bulk=None, prefer=None):
         self.v = 0 if version == "1" else 1
+        self.prefer = prefer or {}                    # versione scelta per ciascuna community
         self.port = port
         self.vers = {} if vers is None else vers      # versione che funziona per ciascun IP
         self.bulk, self.dead = {} if bulk is None else bulk, set()
 
+    def order(self, community):
+        """Prima la versione scelta per quella community, poi l'altra."""
+        v = self.prefer.get(community, self.v)
+        return v, 1 - v
+
     def probe(self, ip, community, known=True):
         """Prova entrambe le versioni SNMP e ricorda quella che risponde."""
-        for v in (self.v, 1 - self.v):
+        for v in self.order(community):
             for pdu, oid in ((0, SYS + (2, 0)), (1, SYS)):
                 r = snmp_request(ip, community, pdu, [oid], v, timeout=2.0 if known else 1.2,
                                  retries=3 if known else 1, port=self.port)
@@ -204,7 +210,7 @@ class RealNet:
         """Prima community che funziona. Le prova tutte nello stesso momento: chi non ha SNMP costa pochi secondi."""
         todo, hits = {}, set()
         for c in comms:
-            for v in (self.v, 1 - self.v):
+            for v in self.order(c):
                 rid = random.randint(1, 0x7FFFFFFF)
                 body = enc_int(rid) + enc_int(0) * 2 + tlv(0x30, tlv(0x30, enc_oid(SYS + (2, 0)) + b"\x05\x00"))
                 todo[rid] = c, tlv(0x30, enc_int(v) + tlv(4, c.encode()) + tlv(0xA0, body))
@@ -236,14 +242,14 @@ class RealNet:
         return next((c for c in comms if c in hits and self.probe(ip, c)), None)
 
     def get(self, ip, community, oid):
-        r = snmp_request(ip, community, 0, [oid], self.vers.get(ip, self.v), port=self.port)
+        r = snmp_request(ip, community, 0, [oid], self.vers.get(ip, self.order(community)[0]), port=self.port)
         if not r or r[0][1] is END:
             return None
         return r[0][1]
 
     def walk(self, ip, community, base, limit=60000):
         out, seen, cur, n = [], set(), base, len(base)
-        v = self.vers.get(ip, self.v)
+        v = self.vers.get(ip, self.order(community)[0])
         size = self.bulk.get(ip, 25) if v else 1
         if ip in self.dead:
             return out
@@ -1829,7 +1835,7 @@ class App:
 
     @property
     def net(self):
-        return RealNet(self.settings["version"], self.snmp_port, self.vers, self.bulk)
+        return RealNet("2c", self.snmp_port, self.vers, self.bulk, self._prefer())
 
     # --- clienti: ognuno ha il suo file, cosi' indirizzi, community e mappe non si mescolano mai
     def clients(self):
@@ -2040,6 +2046,11 @@ class App:
 
     def _comms(self):
         return [c.strip() for c in self.settings["communities"].split(",") if c.strip()] or ["public"]
+
+    def _prefer(self):
+        """{community: 0 v1, 1 v2c}. Le versioni sono nello stesso ordine delle community; una sola vale per tutte."""
+        vv = [v.strip() for v in self.settings["version"].split(",")]
+        return {c: 0 if (vv[k] if k < len(vv) else vv[0]) == "1" else 1 for k, c in enumerate(self._comms())}
 
     def _prober(self, net, alive):
         """Trova la community che funziona, partendo da quella gia' nota."""
@@ -2526,7 +2537,9 @@ class App:
             new["smtp"]["port"] = int(new["smtp"]["port"])
         except (TypeError, ValueError):
             raise ValueError("Intervalli e porta devono essere numeri.")
-        if new["version"] not in ("1", "2c"):
+        new["version"], new["communities"] = str(new["version"]), str(new["communities"])
+        vv, cc = [v.strip() for v in new["version"].split(",")], [c for c in new["communities"].split(",") if c.strip()]
+        if any(v not in ("1", "2c") for v in vv) or len(vv) not in (1, len(cc)):
             raise ValueError("Versione SNMP non valida.")
         with self.lock:
             self.settings = new
@@ -2922,11 +2935,11 @@ header h1{font-size:16px;margin:0 8px 0 0}
 .counts{display:flex;gap:14px;margin-left:auto;color:var(--soft);font-variant-numeric:tabular-nums}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:var(--mute);flex:none}
 .dot.block{background:var(--block)}.blk{color:var(--warn);font-weight:600}
-#pop{position:absolute;z-index:4;width:300px;max-height:70%;overflow:auto;background:var(--surface);border:1px solid var(--wire);border-radius:7px;padding:12px;box-shadow:0 8px 24px #0003}#pop .px{float:right;border:0;background:none;font-size:18px;line-height:1;padding:2px 6px}#pop .pst{margin:6px 0 2px;display:flex;align-items:center}
+#pop{position:absolute;z-index:5;width:300px;max-height:70%;overflow:auto;background:var(--surface);border:1px solid var(--wire);border-radius:7px;padding:12px;box-shadow:0 8px 24px #0003}#pop .px{float:right;border:0;background:none;font-size:18px;line-height:1;padding:2px 6px}#pop .pst{margin:6px 0 2px;display:flex;align-items:center}
 #devs{position:absolute;z-index:4;width:380px;max-height:62%;display:flex;flex-direction:column;background:#fff;border:1px solid var(--wire);border-radius:7px;box-shadow:0 10px 30px #0004}:root[data-theme=dark] #devs{background:var(--surface)}
 #devs .dh{display:flex;gap:8px;align-items:flex-start;padding:10px 8px 8px 12px;border-bottom:1px solid var(--line)}#devs .dh>div{flex:1;min-width:0;overflow-wrap:anywhere}#devs .dh button{border:0;background:none;font-size:18px;line-height:1;padding:2px 6px}#devs .df{margin:8px 12px 0;width:auto}
 #devs .dl{overflow:auto;padding:4px 0 6px}.dv{display:flex;gap:8px;align-items:center;width:100%;border:0;border-radius:0;background:none;padding:4px 12px;text-align:left}.dv:hover,.dv[aria-current=true]{background:var(--bg)}.dv[aria-current=true]{box-shadow:inset 3px 0 var(--accent)}
-.dv .dp{flex:none;width:58px;color:var(--soft);font-size:12px;overflow:hidden;text-overflow:ellipsis}.dv svg{flex:none}.dv .dn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.dv .ds{flex:1 1 0;min-width:0;color:var(--soft);font-size:12px;text-align:right;overflow:hidden;text-overflow:ellipsis}
+.dv.mute .dn{color:var(--soft)}.dv.wire .dn{font-weight:600}.dv .dp{flex:none;width:58px;color:var(--soft);font-size:12px;overflow:hidden;text-overflow:ellipsis}.dv svg{flex:none}.dv .dn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.dv .ds{flex:1 1 0;min-width:0;color:var(--soft);font-size:12px;text-align:right;overflow:hidden;text-overflow:ellipsis}
 .vlans{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;margin:10px 0 4px;align-items:start}.vlans .wide{grid-column:1/-1;font-size:12px}.vk{color:var(--soft);padding-top:2px}.vv{display:flex;flex-wrap:wrap;gap:4px}.chip{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:13px}
 #legend{position:absolute;right:12px;bottom:12px;display:flex;gap:12px;flex-wrap:wrap;padding:6px 10px;background:var(--surface);border:1px solid var(--line);border-radius:5px;font-size:12px;color:var(--soft)}#legend i{display:inline-block;width:9px;height:9px;border-radius:1px;margin-right:5px}#legend .dash{width:20px;height:0;border-top:2px dashed var(--warn);vertical-align:middle;border-radius:0}
 .dot.up{background:var(--up)}.dot.down{background:var(--down)}
@@ -2957,7 +2970,7 @@ dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere}
 .acts{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
 .acts a{color:var(--accent);align-self:center}
 label{display:block;margin:10px 0 3px;color:var(--soft)}
-.many>div{display:flex;gap:6px;margin-bottom:6px}.many input{flex:1;min-width:0}.many button{width:34px;padding:6px 0;flex:none}
+.many>div{display:flex;gap:6px;margin-bottom:6px}.many input{flex:1;min-width:0}.many button{width:34px;padding:6px 0;flex:none}.many select{width:82px;flex:none}
 label.chk{color:var(--ink);display:flex;align-items:center}
 table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
 th{text-align:left;font-weight:600;color:var(--soft);position:sticky;top:-14px;background:var(--surface);padding:5px 6px 5px 0}
@@ -2997,7 +3010,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.33">MappaLAN</h1>
+ <h1 title="Versione 3.34">MappaLAN</h1>
  <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -3016,7 +3029,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
   <p>Prima cerco gli switch con SNMP funzionante, poi scegli tu quali usare. La mappa nasce solo dalle loro tabelle MAC.</p>
   <button class="main" id="eSet">Configura la rete</button><button id="ePick" hidden>Scegli gli switch</button></div></div>
  <div id="tools"><button id="fit">Adatta</button><button id="zin" aria-label="Ingrandisci">+</button><button id="zout" aria-label="Riduci">−</button>
-  <button id="tHost" title="Mostra o nasconde i dispositivi di tutti gli switch" aria-pressed="true">Host</button><button id="tTraf" aria-pressed="false">Traffico</button><button id="tidy" hidden>Riordina</button></div>
+  <button id="tHost" title="Mostra o nasconde i dispositivi di tutti gli switch" aria-pressed="false">Host</button><button id="tTraf" aria-pressed="false">Traffico</button><button id="tidy" hidden>Riordina</button></div>
  <section id="moves" aria-label="Cambi di porta" hidden><button id="mvT" aria-expanded="true" aria-controls="mvL"></button><div id="mvL"></div></section>
  <div id="big" role="dialog" aria-label="Switch ingrandito" hidden></div>
  <div id="pop" role="dialog" aria-label="VLAN della porta" hidden></div>
@@ -3031,11 +3044,12 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
  <h2>Impostazioni</h2>
  <label for="s1">Indirizzi da analizzare</label><input type="hidden" name="ranges"><div class="many" id="mRanges"></div>
  <p class="hint">Una rete per riga, per esempio 192.168.1.0/24 o 10.0.0.10-50: con + ne aggiungi altre. Includi gli indirizzi di gestione degli switch, anche se stanno su un'altra rete.</p>
- <div class="two"><div><label for="s2">Community SNMP (sola lettura)</label><input type="hidden" name="communities"><div class="many" id="mComm"></div></div>
- <div><label for="s3">Versione SNMP</label><select id="s3" name="version"><option value="2c">v2c</option><option value="1">v1</option></select></div>
+ <label for="s2">Community SNMP (sola lettura) e versione</label><input type="hidden" name="communities"><input type="hidden" name="version"><div class="many" id="mComm"></div>
+ <p class="hint">Con più community, su ogni switch uso quella che funziona. Provo prima la versione scelta, poi l'altra.</p>
+ <div class="two">
  <div><label for="s4">Controllo stato ogni (secondi)</label><input id="s4" name="interval" type="number" min="5" max="3600"></div>
  <div><label for="s5">Aggiorna la mappa ogni (minuti)</label><input id="s5" name="rescan" type="number" min="0" max="10080"></div></div>
- <p class="hint">Con più community, su ogni switch uso quella che funziona. Con 0 minuti l'aggiornamento resta manuale.</p>
+ <p class="hint">Con 0 minuti l'aggiornamento resta manuale.</p>
  <label class="chk"><input type="checkbox" name="identify">Cerca l'IP degli switch con SNMP spento</label>
  <p class="hint">Apre la pagina iniziale e controlla alcune porte dei dispositivi sospetti, senza tentare accessi.</p>
  <details id="dg"><summary>Diagnosi di uno switch</summary>
@@ -3079,7 +3093,7 @@ const STATE={up:"Attivo",down:"Non risponde",mute:"Non risponde al ping"};
 let S={rev:0,nodes:[],links:[],status:{},traffic:{},events:[],offsets:{},scan:{},oper:{}},N=new Map(),sel=null,hits=[],hitAt=-1;
 let view={x:40,y:40,k:1},pos=new Map(),kids=new Map(),parent=new Map(),extra=[],bounds=null,fitted=false,dragging=false;
 let store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-let showHosts=store.get("hosts")!=="0",showTraffic=store.get("traffic")==="1",flip=new Set(); /* flip: apparati aperti o chiusi a mano, in deroga al pulsante Host */
+let showHosts=store.get("hosts")==="1",showTraffic=store.get("traffic")==="1",flip=new Set(); /* flip: apparati aperti o chiusi a mano, in deroga al pulsante Host */
 
 function el(tag,props={},...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(props)){if(k==="on")for(const[a,b]of Object.entries(v))e.addEventListener(a,b);else if(k in e&&k!=="list")e[k]=v;else e.setAttribute(k,v)}e.append(...kids.filter(x=>x!=null&&x!==false));return e}
 function sv(tag,at={},txt){const e=document.createElementNS(NS,tag);for(const k in at)if(at[k]!=null)e.setAttribute(k,at[k]);if(txt!=null)e.textContent=txt;return e}
@@ -3465,10 +3479,10 @@ function nodeG(id,p,hit){
  if(p.b){const e=sv("g",{"data-balloon":1}),t0=-p.b.h;e.append(sv("path",{d:`M4 ${t0}H${p.b.w-4}a4 4 0 0 1 4 4V-12a4 4 0 0 1 -4 4H26L20 -2L14 -8H4a4 4 0 0 1 -4 -4V${t0+4}a4 4 0 0 1 4 -4Z`,fill:"var(--block)"}),
    sv("text",{x:9,y:t0+14,"font-size":12,"font-weight":700,fill:"#231a08"},p.b.head));
   p.b.rows.forEach((q,i)=>{const t=sv("text",{x:11,y:t0+14+(i+1)*16,"font-size":12,fill:"#231a08"});t.append(sv("tspan",{"font-weight":700},q.port),sv("tspan",{},q.to));e.append(t)});g.append(e)}
- const c=(kids.get(id)||[]).length,sh=layout.vis(id).length;
- if(c&&(sh<c||(kids.get(id)).some(layout.host))){const b=sv("g",{"data-fold":id,transform:`translate(${p.w+(isBox(n)?0:8)} ${isBox(n)?p.h/2:12})`});
-  const here=devs===id,label=sh<c&&!here?"+"+(c-sh):"−",w=Math.max(16,label.length*7+8);b.append(sv("rect",{x:-w/2,y:-8,width:w,height:16,rx:8,fill:"var(--surface)",stroke:"var(--wire)"}),sv("text",{y:4,"font-size":11,"text-anchor":"middle",fill:"var(--ink)"},label));
-  b.append(sv("title",{},sh<c&&!here?"Mostra i dispositivi di "+title(n):"Nascondi i dispositivi di "+title(n)));g.append(b)}
+ const c=(kids.get(id)||[]).length,sh=layout.vis(id).length,mute=silent(id).length,more=sh<c||mute&&!(kids.get(id)||[]).some(layout.host);
+ if(more||(kids.get(id)||[]).some(layout.host)){const b=sv("g",{"data-fold":id,transform:`translate(${p.w+(isBox(n)?0:8)} ${isBox(n)?p.h/2:12})`});
+  const here=devs===id,label=more&&!here?"+"+(c-sh+mute):"−",w=Math.max(16,label.length*7+8);b.append(sv("rect",{x:-w/2,y:-8,width:w,height:16,rx:8,fill:"var(--surface)",stroke:"var(--wire)"}),sv("text",{y:4,"font-size":11,"text-anchor":"middle",fill:"var(--ink)"},label));
+  b.append(sv("title",{},more&&!here?(sh<c?"Mostra i dispositivi di ":"Mostra le porte accese senza dispositivi noti di ")+title(n):"Nascondi i dispositivi di "+title(n)));g.append(b)}
  return g}
 function move(){$("#view").setAttribute("transform",`translate(${view.x} ${view.y}) scale(${view.k})`);placeDevs()}
 function fit(){if(!bounds)return;const r=$("#map").getBoundingClientRect();if(!r.width)return;const k=Math.min(1.15,(r.width-70)/bounds.w,(r.height-90)/bounds.h);view.k=Math.max(k,.12);view.x=(r.width-bounds.w*view.k)/2-bounds.x*view.k;view.y=Math.max(20,(r.height-60-bounds.h*view.k)/2)-bounds.y*view.k;move()}
@@ -3506,19 +3520,33 @@ function closeDevs(){if(!devs)return;devs=null;devsFind="";$("#devs").hidden=tru
 function openDevs(id,show){closePop();devsFind="";devs=id;$("#devs").replaceChildren();draw();if(show)$("#devs [aria-current=true]")?.scrollIntoView({block:"center"})}
 function placeDevs(){const p=devs&&pos.get(devs),d=$("#devs");if(!p||d.hidden)return;const s=$("#stage").getBoundingClientRect(),w=d.offsetWidth,h=d.offsetHeight,r=view.x+(p.x+p.w)*view.k+18,l=view.x+p.x*view.k-w-12,y=view.y+p.cy*view.k-h/2;
  d.style.left=Math.max(8,Math.min(r+w>s.width-8&&l>=8?l:r,s.width-w-8))+"px";d.style.top=Math.max(8,Math.min(y,s.height-h-8))+"px"}
-function drawDevs(){const d=$("#devs");if(!devs)return;const n=N.get(devs);if(!n||!pos.has(devs)||layout.open(devs)&&!d.hidden||!(kids.get(devs)||[]).some(k=>!pos.has(k))){devs=null;d.hidden=true;d.replaceChildren();return}
+/* cavi verso cio' che resta sulla mappa: switch, gateway, switch non gestiti in mezzo; anche quelli bloccati da STP, visti dai due capi */
+function cables(id){const n=N.get(id),out=neighbours(id).filter(z=>N.has(z.o)&&pos.has(z.o)&&!((kids.get(id)||[]).includes(z.o)&&layout.host(z.o))).map(z=>({id:z.o,i:z.mine,his:z.his,guess:z.l.guess})),has=(o,i)=>out.some(q=>q.id===o&&q.i===i);
+ for(const p of n.ports)if(blockedPort(id,p.i)&&p.peer&&N.has(p.peer.id)&&!has(p.peer.id,p.i)&&!echo(n,p))out.push({id:p.peer.id,i:p.i,his:p.peer.port,stp:true});
+ for(const o of S.nodes)if(o.id!==id)for(const p of o.ports)if(p.peer?.id===id&&p.peer.port!=null&&blockedPort(o.id,p.i)&&!has(o.id,p.peer.port))out.push({id:o.id,i:p.peer.port,his:p.i,stp:true});
+ return out}
+function drawDevs(){const d=$("#devs");if(!devs)return;const n=N.get(devs);const mute=n?silent(devs):[],hs=(kids.get(devs)||[]).filter(layout.host);if(!n||!pos.has(devs)||(hs.length?hs.every(k=>pos.has(k)):!mute.length)){devs=null;d.hidden=true;d.replaceChildren();return}
  const rows=[],q=devsFind.trim().toLowerCase(),is=m=>!q||[title(m),m.name,m.vendor,m.note,...m.ips,...m.macs].some(v=>v&&v.toLowerCase().includes(q));let tot=0;
  const add=(k,port,lev)=>{const m=N.get(k),sub=kids.get(k)||[];if(m.type!=="hub")tot++;const at=rows.length;sub.forEach(j=>add(j,"",lev+1));if(is(m)||rows.length>at)rows.splice(at,0,{m,port,lev})};
- for(const k of kids.get(devs))if(!pos.has(k))add(k,pname(n,parent.get(k).pp)||"",0);
+ /* dispositivi, porte mute e cavi verso altri switch insieme, nell'ordine del frontale */
+ const wires=cables(devs);
+ const all=[...(kids.get(devs)||[]).filter(k=>!pos.has(k)).map(k=>({k,r:portRank(n,parent.get(k).pp)})),...mute.map(p=>({p,r:portRank(n,p.i)})),...wires.map(w=>({w,r:portRank(n,w.i)}))].sort((a,b)=>a.r-b.r);
+ for(const{k,p,w}of all)if(k)add(k,pname(n,parent.get(k).pp)||"",0);else if(w){if(!q||is(N.get(w.id))||pname(n,w.i).toLowerCase().includes(q))rows.push({w})}else if(!q||[p.name,short(p.name),p.alias,"nessun dispositivo noto"].some(v=>v&&v.toLowerCase().includes(q)))rows.push({p});
  let list=$("#devs .dl"),head=$("#devs .dh");const y=list?.scrollTop||0;
- if(!list){list=el("div",{className:"dl"});head=el("div",{className:"dh"});const f=el("input",{className:"df",type:"search",placeholder:"Cerca nell'elenco","aria-label":"Cerca nell'elenco",on:{input:e=>{devsFind=e.target.value;drawDevs()}}});d.replaceChildren(head,f,list);f.hidden=tot<9}
- head.replaceChildren(el("div",{},el("b",{textContent:title(n)}),el("div",{className:"sub",textContent:tot+(tot===1?" dispositivo":" dispositivi")+(n.ip&&n.ip!==title(n)?" · "+n.ip:"")})),el("button",{type:"button","aria-label":"Chiudi",textContent:"×",on:{click:closeDevs}}));
- list.replaceChildren(...rows.map(({m,port,lev})=>{const i=sv("svg",{width:18,height:16,viewBox:"0 0 18 16"}),side=[m.ip&&m.ip!==title(m)?m.ip:"",m.type==="hub"?guessText(m):!m.name&&!m.label?m.vendor:""].filter(Boolean).join(" · ");i.append(sv("path",{d:ICON[m.type]||ICON.host,fill:"none",stroke:col(m.id),"stroke-width":1.7,"stroke-linecap":"round","stroke-linejoin":"round"}));
+ if(!list){list=el("div",{className:"dl"});head=el("div",{className:"dh"});const f=el("input",{className:"df",type:"search",placeholder:"Cerca nell'elenco","aria-label":"Cerca nell'elenco",on:{input:e=>{devsFind=e.target.value;drawDevs()}}});d.replaceChildren(head,f,list);f.hidden=tot+mute.length+wires.length<9}
+ head.replaceChildren(el("div",{},el("b",{textContent:title(n)}),el("div",{className:"sub",textContent:[n.ip!==title(n)?n.ip:"",tot+(tot===1?" dispositivo":" dispositivi"),mute.length?mute.length+(mute.length===1?" porta accesa senza dispositivi noti":" porte accese senza dispositivi noti"):"",wires.length?wires.length+(wires.length===1?" cavo":" cavi")+" verso altri apparati":""].filter(Boolean).join(" · ")})),el("button",{type:"button","aria-label":"Chiudi",textContent:"×",on:{click:closeDevs}}));
+ list.replaceChildren(...rows.map(({m,port,lev,p,w})=>{
+  if(w){const o=N.get(w.id),i=sv("svg",{width:18,height:16,viewBox:"0 0 18 16"}),his=pname(o,w.his);i.append(sv("path",{d:ICON[o.type]||ICON.switch,fill:"none",stroke:w.stp?"var(--block)":"var(--accent)","stroke-width":1.7,"stroke-linecap":"round","stroke-linejoin":"round"}));
+   const b=el("button",{type:"button",className:"dv wire",title:"Cavo verso "+title(o)+(his?", porta "+his:"")+(w.stp?", bloccato da Spanning Tree":w.guess?", probabile":""),on:{click:()=>pick(o.id)}},el("span",{className:"dp",textContent:pname(n,w.i)+(w.guess?"?":"")}),i,el("span",{className:"dn",textContent:title(o)}),el("span",{className:"ds",textContent:[his&&!isGate(o)?"porta "+his:"",w.stp?"bloccato da STP":""].filter(Boolean).join(" · ")}));
+   if(o.id===sel)b.setAttribute("aria-current","true");b.dataset.wire=o.id;return b}
+  if(p){const i=sv("svg",{width:18,height:16,viewBox:"0 0 18 16"});i.append(sv("rect",{x:4.5,y:4.5,width:7,height:7,rx:1,fill:"var(--up)"}));
+   const b=el("button",{type:"button",className:"dv mute",title:"Porta "+p.name+": accesa, ma lo switch non ci vede nessun MAC. Chi è collegato non trasmette: apparato spento, in sospensione o fermo.",on:{click:e=>openPop(n.id+"|"+p.i,e.clientX,e.clientY)}},el("span",{className:"dp",textContent:short(p.name)}),i,el("span",{className:"dn",textContent:"Nessun dispositivo noto"}),el("span",{className:"ds",textContent:p.alias||"accesa"}));b.dataset.mute=p.i;return b}
+  const i=sv("svg",{width:18,height:16,viewBox:"0 0 18 16"}),side=[m.ip&&m.ip!==title(m)?m.ip:"",m.type==="hub"?guessText(m):!m.name&&!m.label?m.vendor:""].filter(Boolean).join(" · ");i.append(sv("path",{d:ICON[m.type]||ICON.host,fill:"none",stroke:col(m.id),"stroke-width":1.7,"stroke-linecap":"round","stroke-linejoin":"round"}));
   const b=el("button",{type:"button",className:"dv",title:[title(m),m.ip,m.macs[0],m.vendor].filter((v,j,a)=>v&&a.indexOf(v)===j).join("\n"),on:{click:()=>pick(m.id)}},el("span",{className:"dp",textContent:port}),i,el("span",{className:"dn",textContent:title(m)}),el("span",{className:"ds",textContent:side}));
   if(lev)i.style.marginLeft=lev*18+"px";if(m.id===sel)b.setAttribute("aria-current","true");b.dataset.dev=m.id;return b}));
  if(!rows.length)list.append(el("p",{className:"sub",style:"margin:8px 12px",textContent:"Nessun dispositivo trovato."}));
  d.hidden=false;list.scrollTop=y;placeDevs()}
-function fold(id){if(devs===id)return closeDevs();if(!layout.open(id)&&(isBox(N.get(id))||!showHosts))return openDevs(id);closeDevs();const a=pos.get(id),x=a.x,y=a.cy;turn(id);layout();const b=pos.get(id);view.x+=(x-b.x)*view.k;view.y+=(y-b.cy)*view.k;draw();keep()} /* lo switch cliccato resta fermo sullo schermo */
+function fold(id){if(devs===id)return closeDevs();if(!(kids.get(id)||[]).some(layout.host)||!layout.open(id)&&(isBox(N.get(id))||!showHosts))return openDevs(id);closeDevs();const a=pos.get(id),x=a.x,y=a.cy;turn(id);layout();const b=pos.get(id);view.x+=(x-b.x)*view.k;view.y+=(y-b.cy)*view.k;draw();keep()} /* lo switch cliccato resta fermo sullo schermo */
 
 /* ---------- VLAN di una porta ---------- */
 function vlanBox(n,p){const box=el("div",{className:"vlans"}),group=p.lag&&!p.tag&&!p.untag?n.ports.find(q=>q.i===p.lag):null,q=group||p;
@@ -3576,6 +3604,14 @@ function tab(t){$$("nav button").forEach(b=>b.setAttribute("aria-selected",b.dat
 $$("nav button").forEach(b=>b.onclick=()=>tab(b.dataset.t));
 const goTo=n=>el("button",{className:"linkish",textContent:title(n),on:{click:()=>pick(n.id,true)}});
 const dot=c=>el("span",{className:"dot "+c});
+/* porte fisiche accese dove lo switch non vede nessun MAC e senza un cavo gia' disegnato: il cavo c'e', chi c'e' in fondo tace */
+function silent(id){
+ if(silent.rev!==S.rev||silent.nodes!==S.nodes){silent.rev=S.rev;silent.nodes=S.nodes;silent.memo=new Map();const used=silent.used=new Set();
+  for(const l of S.links)used.add(l.a+"|"+l.ap).add(l.b+"|"+l.bp);
+  for(const n of S.nodes)for(const p of n.ports)if(p.peer?.id&&blockedPort(n.id,p.i))used.add(p.peer.id+"|"+p.peer.port)}   /* l'altro capo di un cavo bloccato e' gia' disegnato in giallo */
+ let out=silent.memo.get(id);if(out)return out;const n=N.get(id);
+ out=n&&isSw(n)?n.ports.filter(p=>p.quiet&&!p.logical&&!p.lag&&[6,117,62,69].includes(p.type)&&p.admin!==2&&operOf(id,p)===1&&!blockedPort(id,p.i)&&!silent.used.has(id+"|"+p.i)):[];
+ silent.memo.set(id,out);return out}
 function neighbours(id){return S.links.flatMap(l=>l.a===id?[{o:l.b,mine:l.ap,his:l.bp,l}]:l.b===id?[{o:l.a,mine:l.bp,his:l.ap,l}]:[])}
 let openPort=null;
 function guesses(d,n){const hub=n.type==="hub",g=n.guess||[];if(!hub&&!g.length)return;
@@ -3725,14 +3761,17 @@ document.documentElement.dataset.theme=store.get("theme")||(matchMedia("(prefers
 $("#tTraf").setAttribute("aria-pressed",showTraffic);
 const F=$("#fSet"),dlg=$("#dlg");
 /* elenchi con una riga per valore: + aggiunge una riga, − la toglie. Il campo nascosto li tiene separati da virgole */
-const MANY={ranges:{box:"#mRanges",id:"s1",what:"Rete",ph:"192.168.1.0/24",cut:t=>t.replace(/\s*-\s*/g,"-").split(/[\s,;]+/)},communities:{box:"#mComm",id:"s2",what:"Community",ph:"public",cut:t=>t.split(",")}};
-function many(k,rows,at){const m=MANY[k],box=$(m.box);if(!rows.length)rows=[""];
- const read=()=>[...box.querySelectorAll("input")].map(i=>i.value),sync=()=>{F.elements[k].value=[...new Set(read().flatMap(m.cut).map(t=>t.trim()).filter(Boolean))].join(", ")};
- box.replaceChildren(...rows.map((t,i)=>el("div",{},el("input",{id:i?m.id+"_"+i:m.id,value:t,placeholder:i?"":m.ph,autocomplete:"off",spellcheck:false,"aria-label":m.what+" "+(i+1),on:{input:sync}}),
+const MANY={ranges:{box:"#mRanges",id:"s1",what:"Rete",ph:"192.168.1.0/24",cut:t=>t.replace(/\s*-\s*/g,"-").split(/[\s,;]+/)},communities:{box:"#mComm",id:"s2",what:"Community",ph:"public",ver:true,cut:t=>t.split(",")}};
+/* rows: [testo, versione SNMP]; la versione c'e' solo accanto alle community */
+function many(k,rows,at){const m=MANY[k],box=$(m.box);if(!rows.length)rows=[["","2c"]];
+ const read=()=>[...box.children].map(r=>[r.querySelector("input").value,r.querySelector("select")?.value]),sync=()=>{const out=new Map();for(const[t,v]of read())for(const x of m.cut(t).map(x=>x.trim()))if(x&&!out.has(x))out.set(x,v);
+  F.elements[k].value=[...out.keys()].join(", ");if(m.ver)F.elements.version.value=[...out.values()].join(", ")||read()[0][1]};
+ box.replaceChildren(...rows.map(([t,v],i)=>el("div",{},el("input",{id:i?m.id+"_"+i:m.id,value:t,placeholder:i?"":m.ph,autocomplete:"off",spellcheck:false,"aria-label":m.what+" "+(i+1),on:{input:sync}}),
+  m.ver?el("select",{value:v,"aria-label":"Versione SNMP della community "+(i+1),on:{change:sync}},el("option",{value:"2c",textContent:"v2c",selected:v!=="1"}),el("option",{value:"1",textContent:"v1",selected:v==="1"})):"",
   rows.length>1?el("button",{type:"button",textContent:"−",title:"Togli","aria-label":"Togli "+m.what.toLowerCase()+" "+(i+1),on:{click:()=>{const r=read();r.splice(i,1);many(k,r,Math.min(i,r.length-1))}}}):"",
-  i===rows.length-1?el("button",{type:"button",textContent:"+",title:"Aggiungi","aria-label":"Aggiungi "+m.what.toLowerCase(),on:{click:()=>many(k,[...read(),""],rows.length)}}):"")));
+  i===rows.length-1?el("button",{type:"button",textContent:"+",title:"Aggiungi","aria-label":"Aggiungi "+m.what.toLowerCase(),on:{click:()=>many(k,[...read(),["","2c"]],rows.length)}}):"")));
  sync();if(at!=null)box.querySelectorAll("input")[at].focus()}
-function openSet(){const s=S.settings;for(const k of["ranges","communities","version","interval","rescan"])F.elements[k].value=s[k];for(const[k,v]of Object.entries(s.smtp))k==="on"?F.elements.on.checked=v:F.elements[k].value=v;F.elements.identify.checked=s.identify;F.elements.smtp_password.value="";for(const k in MANY)many(k,MANY[k].cut(s[k]).map(t=>t.trim()).filter(Boolean));$("#sErr").textContent="";dlg.showModal()}
+function openSet(){const s=S.settings;for(const k of["ranges","communities","version","interval","rescan"])F.elements[k].value=s[k];for(const[k,v]of Object.entries(s.smtp))k==="on"?F.elements.on.checked=v:F.elements[k].value=v;F.elements.identify.checked=s.identify;F.elements.smtp_password.value="";const vv=s.version.split(",").map(v=>v.trim());for(const k in MANY)many(k,MANY[k].cut(s[k]).map(t=>t.trim()).filter(Boolean).map((t,i)=>[t,vv[i]||vv[0]]));$("#sErr").textContent="";dlg.showModal()}
 function diag(ip){openSet();$("#dg").open=true;$("#dOut").hidden=true;$("#dIp").value=ip;if(ip)$("#dGo").click();else $("#dIp").focus()}
 $("#dGo").onclick=async()=>{const o=$("#dOut");o.hidden=false;o.textContent="Controllo in corso, può richiedere fino a un minuto.";$("#dGo").disabled=true;try{const v=k=>F.elements[k].value.trim();await api("settings",{ranges:v("ranges"),communities:v("communities"),version:v("version")});o.textContent=(await api("diag",{ip:$("#dIp").value})).text}catch(e){o.textContent=e.message}$("#dGo").disabled=false};
 $("#dIp").addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();$("#dGo").click()}});

@@ -17,9 +17,9 @@ try:
         piu = lambda n: pg.locator('[data-fold="%s"]' % idd(n)).click()
         mappa = lambda: pg.evaluate("JSON.stringify([[...pos].map(([k,p])=>[k,p.x,p.cy]),view])")
         attesi = lambda n: pg.evaluate("i=>{const o=[],f=k=>(kids.get(k)||[]).forEach(j=>{if(!pos.has(j)){o.push(j);f(j)}});f(i);return o.sort()}", idd(n))
-        righe = lambda: pg.evaluate("[...document.querySelectorAll('#devs .dv')].map(e=>e.dataset.dev).sort()")
+        righe = lambda: pg.evaluate("[...document.querySelectorAll('#devs .dv[data-dev]')].map(e=>e.dataset.dev).sort()")
         dentro = lambda: pg.evaluate("(()=>{const a=document.querySelector('#devs').getBoundingClientRect(),s=document.querySelector('#stage').getBoundingClientRect();return a.left>=s.left&&a.right<=s.right&&a.top>=s.top&&a.bottom<=s.bottom})()")
-        pg.click("#tHost"); pg.wait_for_timeout(300); prima = mappa()
+        dico("all'avvio solo gli switch", pg.get_attribute("#tHost", "aria-pressed") == "false"); prima = mappa()
         for n in ("sw-core", "sw-uffici-p1", "sw-uffici-p2", "sw-magazzino", "sw-produzione"):
             if not pg.locator('[data-fold="%s"]' % idd(n)).count(): continue
             piu(n); pg.wait_for_timeout(150)
@@ -30,7 +30,7 @@ try:
         dico("sfondo bianco", (piu("sw-uffici-p1"), pg.evaluate("getComputedStyle(document.querySelector('#devs')).backgroundColor"))[1] == "rgb(255, 255, 255)")
         sopra = pg.evaluate("(()=>{const r=document.querySelector('#devs').getBoundingClientRect();for(let x=r.left+5;x<r.right-5;x+=20)for(let y=r.top+5;y<r.bottom-5;y+=20)if(!document.elementFromPoint(x,y).closest('#devs,#moves,#tools'))return false;return true})()")
         dico("sta sopra agli switch", sopra)
-        pg.locator("#devs .dv").nth(1).click(); k = pg.evaluate("sel")
+        pg.locator("#devs .dv[data-dev]").nth(1).click(); k = pg.evaluate("sel")
         dico("clic su un dispositivo: dettagli, elenco aperto", k in righe() and pg.is_visible("#devs") and pg.evaluate("k=>document.querySelector('#det').textContent.includes(title(N.get(k)))", k))
         pg.wait_for_timeout(3500); dico("resta aperto quando arrivano dati nuovi", pg.is_visible("#devs"))
         if pg.is_visible("#devs .df"):
