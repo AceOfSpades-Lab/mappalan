@@ -12,6 +12,7 @@ Con l'utente (Michele, tecnico IT) si parla in **italiano**, in breve. Anche int
 - `sorgenti/page.html`: interfaccia (JavaScript e SVG senza librerie). Riporta "Versione X.Y".
 - `sorgenti/avvia.tpl`: modello di `avvia.ps1`. `sorgenti/oui.b85`: produttori dei MAC, compressi.
 - `mappalan.py` e `avvia.ps1` sono **generati** da `python build.py`: non modificarli a mano.
+- `crea_exe.py`: crea `exe/MappaLAN.exe` (PyInstaller, non firmato; `exe/` e' esclusa da git) partendo da `sorgenti/avvio_exe.py`, che usa la stessa cartella dati del comando PowerShell. Icona: `sorgenti/mappalan.ico`. Prova: `eseguibile`, a parte da `tutte.py`.
 - `prove/`: prove. `prove/rete_demo.py` contiene la rete inventata e avvia il programma su di essa; `prove/immagini.py` ne ricava le immagini del README e `prove/filmati.py` i filmati GIF (serve `pip install pillow`; le GIF si vedono direttamente nella pagina di GitHub, gli MP4 no).
 
 ## Regole dell'utente
@@ -40,7 +41,8 @@ Solo dopo aver mostrato l'esempio e ricevuto il si' dell'utente (regola 1).
 2. `python prove/tutte.py` (circa 6 minuti, serve `pip install playwright` e Chrome installato).
 3. Controlla che nel commit non ci siano dati di clienti.
 4. Commit "MappaLAN X.Y: cosa cambia", push su `main`, e **subito dopo** tag `vX.Y` con release: `avvia.ps1` scarica `mappalan.py` da quel tag e ne controlla l'impronta, quindi senza tag il comando non aggiorna.
-5. Verifica che `mappalan.py` scaricato dal tag sia identico, poi di' all'utente cosa è cambiato.
+5. **L'exe va in ogni versione** (richiesta dell'utente): `python crea_exe.py`, poi `python prove/eseguibile.py`, poi si allega alla release (`gh release upload vX.Y exe/MappaLAN.exe`) con la sua impronta SHA-256 nelle note. Il README punta a `releases/latest/download/MappaLAN.exe`, quindi una release senza exe rompe il collegamento.
+6. Verifica che `mappalan.py` scaricato dal tag sia identico, e anche l'exe scaricato dalla release, poi di' all'utente cosa è cambiato.
 
 I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta non corrisponde. Se cambi versione di Python in `avvia.tpl`, prendi l'impronta SHA-256 del pacchetto "embeddable" dalla pagina ufficiale di python.org.
 
@@ -68,4 +70,5 @@ I file devono restare con fine riga LF (`.gitattributes`), altrimenti l'impronta
 
 - Pubblicata la 3.35 (gateway sempre piccolo con i nomi delle porte accanto allo switch, ricerca con alone giallo). Da confermare con una scansione vera: porte probabili dello stand-by. Da confermare su Windows vero: nuovo `avvia.ps1` (impronte, Python 3.14.10).
 - Da confermare su apparati veri: lettura delle VLAN (MikroTik, Cisco; HP 1820 confermato).
+- L'exe non e' firmato: firma digitale solo se l'utente la chiede.
 - Idee discusse, da fare solo se richieste: suggerimento "host VMware/Hyper-V" e teaming, pulsante per le donazioni, report con logo.

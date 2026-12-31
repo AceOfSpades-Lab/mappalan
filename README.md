@@ -119,6 +119,14 @@ Per usare un'altra versione: `$env:MAPPALAN_REF = 'v3.6'` prima del comando (sen
 
 Per eseguire sempre e solo una versione che hai già verificato, metti nel collegamento il codice del commit al posto di `main`: quel contenuto non può più cambiare.
 
+## Avvio con l'eseguibile
+
+Scarica [MappaLAN.exe](https://github.com/AceOfSpades-Lab/mappalan/releases/latest/download/MappaLAN.exe) e fai doppio clic: è un file unico, con dentro Python e il programma. Usa le stesse mappe e impostazioni del comando PowerShell, in `%LOCALAPPDATA%\MappaLAN`. Per chiuderlo premi Ctrl+C nella sua finestra.
+
+- **Non è firmato:** al primo avvio Windows può mostrare "PC protetto da Windows". Scegli **Ulteriori informazioni → Esegui comunque**. Alcuni antivirus possono segnalarlo o bloccarlo: in quel caso usa il comando PowerShell.
+- **Non si aggiorna da solo:** per una versione nuova scaricalo di nuovo.
+- **Impronta SHA-256:** è scritta nella [pagina della versione](https://github.com/AceOfSpades-Lab/mappalan/releases/latest). Si confronta con `Get-FileHash MappaLAN.exe`.
+
 ## Avvio con Python già installato
 
 ```
