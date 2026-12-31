@@ -135,7 +135,8 @@ Richiede Python 3.8 o successivo, nessuna dipendenza.
 3. **Crea la mappa**. In **Tabella MAC** trovi i dati da cui è ricavata.
 4. La mappa si apre con i soli switch. **Host** apre o chiude i dispositivi di tutti gli switch; il **+** accanto a uno switch apre l'elenco dei suoi in un riquadro sopra la mappa. Clic su una porta per le sue VLAN, clic su uno switch per i dettagli, un secondo clic per ingrandirlo con i nomi dentro le porte; un altro clic e torna la mappa.
    Trascina uno switch per spostarlo con i suoi dispositivi: i cavi verso gli altri switch lo seguono. **Riordina** rimette tutto a posto.
-5. **Cambi di porta**, in alto a destra: le porte degli switch che si accendono, si spengono o vengono bloccate da Spanning Tree, con ora e dispositivo collegato. Un cambio più breve dell'intervallo di controllo (30 secondi, si cambia nelle impostazioni) può sfuggire.
+5. **Cerca** in alto trova un apparato per nome, IP, MAC o nota: il risultato ha un alone giallo e il resto della mappa si schiarisce. Se è nascosto, lo switch a cui è collegato dice quanti ne ha trovati; con Invio si apre il suo elenco.
+6. **Cambi di porta**, in alto a destra: le porte degli switch che si accendono, si spengono o vengono bloccate da Spanning Tree, con ora e dispositivo collegato. Un cambio più breve dell'intervallo di controllo (30 secondi, si cambia nelle impostazioni) può sfuggire.
 
 ## Funzioni
 
@@ -153,11 +154,17 @@ Switch, dispositivi e porte di ogni collegamento. In arancione le porte bloccate
 
 ### Gateway
 
-Il gateway impostato sul PC si riconosce dal MAC e ha il suo riquadro, con un cavo per ogni porta di switch a cui è collegato: le altre interfacce si trovano cercando i 12 MAC prima e dopo il suo. Alla prima mappa lo switch del gateway è quello da cui parte il disegno.
+Il gateway impostato sul PC si riconosce dal MAC e ha il suo riquadro, con un cavo per ogni porta di switch a cui è collegato. I cavi viaggiano vicini e si aprono accanto allo switch, dove si legge il nome di ogni porta. Le altre interfacce si trovano cercando i 12 MAC prima e dopo il suo. Alla prima mappa lo switch del gateway è quello da cui parte il disegno.
 
 Se i firewall sono due in coppia (HA) compare anche il **Gateway in stand-by**. Le sue porte che non trasmettono sono tratteggiate, con un punto interrogativo dopo il nome, oppure elencate nei dettagli come da verificare.
 
 ![Gateway e gateway in stand-by con i loro cavi](immagini/gateway.png)
+
+### Ricerca
+
+Chi viene trovato ha un alone giallo e il resto della mappa si schiarisce. Se i dispositivi sono nascosti, ogni switch dice quanti ne ha.
+
+![Ricerca di un dispositivo: gli switch che lo contengono sono evidenziati](immagini/ricerca.png)
 
 ### Switch da sistemare come vuoi
 

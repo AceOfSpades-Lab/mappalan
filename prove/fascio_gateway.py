@@ -1,5 +1,5 @@
-"""Cavi del gateway: in fascio, vicini fra loro, con la porta dello switch scritta accanto al gateway. Si aprono solo vicino al
-gateway, non si sovrappongono e non passano sotto uno switch, dovunque si spostino gateway e switch."""
+"""Cavi del gateway: in fascio, vicini fra loro ai due capi, con la porta scritta accanto allo switch, dove si aprono e si
+richiudono. Il riquadro del gateway e' alto come uno switch. I cavi non si sovrappongono e non passano sotto uno switch, dovunque si spostino gateway e switch."""
 import _base
 import random, tempfile, threading
 import mappalan as m, rete_demo; rete_demo.prepara(m)
@@ -41,9 +41,12 @@ JS = r"""()=>{const W=findRoutes(),box=[...pos].filter(([k])=>isBox(N.get(k))).m
  for(let i=0;i<C.length;i++)for(let j=0;j<i;j++)for(const a of C[i])for(const b of C[j]){const h=a[1]===a[3]&&b[1]===b[3],v=a[0]===a[2]&&b[0]===b[2];if(h&&Math.abs(a[1]-b[1])<4&&Math.min(a[2],b[2])-Math.max(a[0],b[0])>1||v&&Math.abs(a[0]-b[0])<4&&Math.min(a[3],b[3])-Math.max(a[1],b[1])>1)r.sopra++}
  return r}"""
 FASCIO = r"""()=>{const W=findRoutes().filter(w=>w.l.gw),T=W.filter(w=>w.tag),g=new Map;for(const w of T){const sw=w.a===w.tag.sw?w.s:w.t,gw=w.a===w.tag.sw?w.t:w.s,k=w.tag.sw+(w.a===w.tag.sw?w.b:w.a);(g.get(k)||g.set(k,[]).get(k)).push([sw,gw,w.tag])}
- let largo=0,lontane=0;for(const L of g.values()){const xs=L.map(q=>q[0].x),ys=L.map(q=>q[0].y);largo=Math.max(largo,(Math.max(...xs)-Math.min(...xs)+Math.max(...ys)-Math.min(...ys))/Math.max(1,L.length-1));for(const[,p,t]of L)if(Math.abs(t.y+4-p.y)>1||Math.min(Math.abs(t.x-p.x),Math.abs(t.x+t.w-p.x))>8)lontane++}
+ let largo=0,lontane=0,vicino=0;for(const L of g.values())for(const c of[0,1]){const xs=L.map(q=>q[c].x),ys=L.map(q=>q[c].y);largo=Math.max(largo,(Math.max(...xs)-Math.min(...xs)+Math.max(...ys)-Math.min(...ys))/Math.max(1,L.length-1));}
+ /* ogni scritta sta appena sopra il suo cavo */
+ for(const w of T){const t=w.tag;if(!w.pts.some((p,k)=>k&&p[1]===w.pts[k-1][1]&&Math.abs(p[1]-t.y-4)<1&&Math.min(p[0],w.pts[k-1][0])<=t.x&&Math.max(p[0],w.pts[k-1][0])>=t.x+t.w))lontane++;
+  const o=outer(t.sw);vicino=Math.max(vicino,Math.min(Math.abs(t.x-o.r),Math.abs(t.x+t.w-o.x)))}
  const q=[...document.querySelectorAll('[data-gate-label]')].map(e=>e.getBBox());let coperte=0;q.forEach((a,i)=>q.forEach((b,j)=>{if(j<i&&a.x<b.x+b.width&&b.x<a.x+a.width&&a.y+3<b.y+b.height-3&&b.y+3<a.y+a.height-3)coperte++}));
- return{cavi:W.length,fascio:T.length,scritte:q.length,passo:Math.round(largo*10)/10,lontane,coperte}}"""
+ return{cavi:W.length,fascio:T.length,scritte:q.length,passo:Math.round(largo*10)/10,lontane,coperte,vicino:Math.round(vicino),alto:Math.max(...S.nodes.filter(isGate).map(n=>pos.get(n.id).h))}}"""
 BENE = dict(sotto=0, sopra=0, storte=0, ripieghi=0)
 a = m.App(tempfile.mktemp()); a.demo = m.DemoNet(); a.settings["ranges"] = "10.0.0.0/24"
 H = type("H", (m.Handler,), dict(app=a)); srv = m.Server(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -62,7 +65,7 @@ with sync_playwright() as p:
                 if max(abs(q[k][0] - casa[k][0] - v[0]), abs(q[k][1] - casa[k][1] - v[1])) > 2: dico("spostato " + k, q[k], [casa[k][0] + v[0], casa[k][1] + v[1]])
 
     def misura(cosa, n):
-        dico(cosa, pg.evaluate(JS), BENE); f = pg.evaluate(FASCIO); dico("  fascio", (f["cavi"], f["fascio"], f["scritte"], f["passo"] <= 5.1, f["lontane"], f["coperte"]), (n, n, n, True, 0, 0))
+        dico(cosa, pg.evaluate(JS), BENE); f = pg.evaluate(FASCIO); dico("  fascio", (f["cavi"], f["fascio"], f["scritte"], f["passo"] <= 5.1, f["lontane"], f["coperte"], f["alto"]), (n, n, n, True, 0, 0, 46))
 
     def foto(n): pg.evaluate("fit()"); pg.wait_for_timeout(150); pg.screenshot(path=_base.TMP + "/fascio_%s.png" % n)
     for x in ((12, 12), (12, 5), (4, 2), (1, 0), (3, 0, 8, 2), (12, 12, 0)):

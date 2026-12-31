@@ -20,7 +20,7 @@ from urllib.parse import parse_qs, urlparse
 WIN = platform.system() == "Windows"
 MAC_OS = platform.system() == "Darwin"
 MAX_ADDR = 4096
-VERSION = "3.34"
+VERSION = "3.35"
 MAP_FORMAT = 6           # cambia quando le mappe salvate da versioni precedenti non sono affidabili
 
 # ============================================================ SNMP v1 / v2c
@@ -2913,9 +2913,9 @@ PAGE = r"""<!DOCTYPE html>
 <link rel="icon" href="data:,">
 <style>
 :root{--bg:#eef1f3;--surface:#fbfcfc;--ink:#18222b;--soft:#5a6873;--line:#cbd3d9;--wire:#8d9ba6;--accent:#175fa8;
---up:#1c8f58;--down:#cf3329;--mute:#93a0aa;--warn:#c27608;--case:#26323c;--case-ink:#f1f5f7;--led-off:#5b6b78;--slot:#33424f;--block:#f2a52c;--stp:#9a5f00;--hit:#ffd84d;--on-port:#fff;--gate:#1b5286;--spare:#5b7289;color-scheme:light}
+--up:#1c8f58;--down:#cf3329;--mute:#93a0aa;--warn:#c27608;--case:#26323c;--case-ink:#f1f5f7;--led-off:#5b6b78;--slot:#33424f;--block:#f2a52c;--stp:#9a5f00;--hit:#ffd500;--on-port:#fff;--gate:#1b5286;--spare:#5b7289;color-scheme:light}
 :root[data-theme=dark]{--bg:#12181d;--surface:#1a2229;--ink:#e6ecf0;--soft:#97a6b1;--line:#303c46;--wire:#5d6d79;--accent:#74b3f0;
---up:#3fbf80;--down:#f0675d;--mute:#71808b;--warn:#e5a13b;--case:#2b3842;--case-ink:#eef3f6;--led-off:#5a6a76;--slot:#36454f;--block:#f2a52c;--stp:#f2b54c;--hit:#8a6d00;--on-port:#0c1a13;--gate:#1f5c94;--spare:#4c6175;color-scheme:dark}
+--up:#3fbf80;--down:#f0675d;--mute:#71808b;--warn:#e5a13b;--case:#2b3842;--case-ink:#eef3f6;--led-off:#5a6a76;--slot:#36454f;--block:#f2a52c;--stp:#f2b54c;--hit:#ffd500;--on-port:#0c1a13;--gate:#1f5c94;--spare:#4c6175;color-scheme:dark}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{display:grid;grid-template:auto auto 1fr/1fr 380px;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
@@ -2939,6 +2939,7 @@ header h1{font-size:16px;margin:0 8px 0 0}
 #devs{position:absolute;z-index:4;width:380px;max-height:62%;display:flex;flex-direction:column;background:#fff;border:1px solid var(--wire);border-radius:7px;box-shadow:0 10px 30px #0004}:root[data-theme=dark] #devs{background:var(--surface)}
 #devs .dh{display:flex;gap:8px;align-items:flex-start;padding:10px 8px 8px 12px;border-bottom:1px solid var(--line)}#devs .dh>div{flex:1;min-width:0;overflow-wrap:anywhere}#devs .dh button{border:0;background:none;font-size:18px;line-height:1;padding:2px 6px}#devs .df{margin:8px 12px 0;width:auto}
 #devs .dl{overflow:auto;padding:4px 0 6px}.dv{display:flex;gap:8px;align-items:center;width:100%;border:0;border-radius:0;background:none;padding:4px 12px;text-align:left}.dv:hover,.dv[aria-current=true]{background:var(--bg)}.dv[aria-current=true]{box-shadow:inset 3px 0 var(--accent)}
+.dv.hit,.dv.hit:hover{background:var(--hit);font-weight:600}.dv.hit,.dv.hit .dn,.dv.hit .dp,.dv.hit .ds{color:#1c1600}.dv.hit[aria-current=true]{box-shadow:inset 6px 0 var(--accent)}
 .dv.mute .dn{color:var(--soft)}.dv.wire .dn{font-weight:600}.dv .dp{flex:none;width:58px;color:var(--soft);font-size:12px;overflow:hidden;text-overflow:ellipsis}.dv svg{flex:none}.dv .dn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.dv .ds{flex:1 1 0;min-width:0;color:var(--soft);font-size:12px;text-align:right;overflow:hidden;text-overflow:ellipsis}
 .vlans{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;margin:10px 0 4px;align-items:start}.vlans .wide{grid-column:1/-1;font-size:12px}.vk{color:var(--soft);padding-top:2px}.vv{display:flex;flex-wrap:wrap;gap:4px}.chip{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 6px;font-size:13px}
 #legend{position:absolute;right:12px;bottom:12px;display:flex;gap:12px;flex-wrap:wrap;padding:6px 10px;background:var(--surface);border:1px solid var(--line);border-radius:5px;font-size:12px;color:var(--soft)}#legend i{display:inline-block;width:9px;height:9px;border-radius:1px;margin-right:5px}#legend .dash{width:20px;height:0;border-top:2px dashed var(--warn);vertical-align:middle;border-radius:0}
@@ -3010,7 +3011,7 @@ svg text{font-family:"Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
 </head>
 <body>
 <header>
- <h1 title="Versione 3.34">MappaLAN</h1>
+ <h1 title="Versione 3.35">MappaLAN</h1>
  <button id="bCli" title="Profilo del cliente: rinomina o elimina" hidden></button>
  <button class="main" id="scan">Scansiona</button>
  <div id="find"><input id="q" type="search" placeholder="Cerca nome, IP, MAC, nota" aria-label="Cerca nella mappa"><span id="hits"></span></div>
@@ -3165,7 +3166,7 @@ function plate(n){if(n._plate&&n._plate.t===title(n)&&!isGate(n))return n._plate
  const pw=Math.max(...panels.map(q=>q.w),0)+(x.kind?lw+7:0),ph=x.kind?25:0;
  panels.forEach((q,i)=>{q.x=(x.kind?7:11)+(i%cols)*(pw+4);q.y=x.kind?43+Math.floor(i/cols)*(ph+4):45});
  const rows=Math.ceil(panels.length/cols),c=x.groups[0]?.ports.length||0;
- return n._plate={t:title(n),kind:x.kind,sub,lw,pw,ph,panels,w:Math.max(head,x.kind?cols*(pw+4)+10:pw+22),h:isGate(n)?Math.max(46,gateLinks(n)*17+18):x.kind?43+rows*(ph+4)+3:c?(c>8?74:64):46}}
+ return n._plate={t:title(n),kind:x.kind,sub,lw,pw,ph,panels,w:Math.max(head,x.kind?cols*(pw+4)+10:pw+22),h:isGate(n)?46:x.kind?43+rows*(ph+4)+3:c?(c>8?74:64):46}}
 const gateLinks=n=>S.links.filter(l=>l.a===n.id||l.b===n.id).length,gateText=n=>{const g=S.links.filter(l=>l.guess&&(l.a===n.id||l.b===n.id)).length,k=gateLinks(n)-g;return(k===1?"1 porta":k+" porte")+(g?" + "+g+(g===1?" probabile":" probabili"):"")};
 /* IP probabili di uno switch non gestito, in forma breve per la mappa */
 const guessText=n=>{const g=(n.type==="hub"&&n.guess||[]).filter(x=>x.ip),top=g.filter(x=>x.level!=="possibile"),u=top.length?top:g;return u.length?(u[0].level==="molto probabile"?"probabile ":"forse ")+u.slice(0,2).map(x=>x.ip).join(" o ")+(u.length>2?" +"+(u.length-2):""):""};
@@ -3211,61 +3212,70 @@ function obstacles(){const R=[];for(const[id,p]of pos){const n=N.get(id),pr=pare
  return R}
 /* chi si muove insieme a uno switch: i suoi dispositivi e gli switch non gestiti, non gli altri switch gestiti */
 function crew(id,out=new Set){out.add(id);layout.vis(id).forEach(k=>{if(!isBox(N.get(k)))crew(k,out)});return out}
-/* ---- cavi del gateway: tutti quelli verso lo stesso switch viaggiano in un fascio, vicini fra loro; accanto al gateway si aprono e
-   ognuno porta scritta la sua porta dello switch ---- */
-const RIB=5,ROW=17;
+/* ---- cavi del gateway: tutti quelli verso lo stesso switch viaggiano in un fascio, vicini fra loro; escono stretti dallo switch, subito
+   dopo si aprono, ognuno con scritta la sua porta, poi si richiudono e arrivano stretti al gateway ---- */
+const RIB=5,ROW=17,LEAD=14;
 function ribbons(items,R,g){const{c0,r0,W,H,G}=g,size=W*H,done=[],runs=[],by=new Map;
  for(const e of items){const ga=isGate(N.get(e.a)),gb=isGate(N.get(e.b));if(e.kind==="stp"||ga===gb)continue;const gw=ga?e.a:e.b,sw=ga?e.b:e.a,k=gw+"|"+sw,l=e.l,mp=l.a===sw?l.ap:l.bp;
   (by.get(k)||by.set(k,{gw,sw,L:[]}).get(k)).L.push({e,ga,mp,text:cut(pname(N.get(sw),mp),14)+(l.guess?"?":"")})}
- const groups=[...by.values()],free=(x0,y0,x1,y1)=>!R.some(r=>r[0]<x1&&r[2]>x0&&r[1]<y1&&r[3]>y0),cell=(i,j)=>(j-r0)*W+i-c0;
+ const groups=[...by.values()],hits=(L,x0,y0,x1,y1)=>L.some(r=>r[0]<x1&&r[2]>x0&&r[1]<y1&&r[3]>y0),free=(...z)=>!hits(R,...z),cell=(i,j)=>(j-r0)*W+i-c0;
  const boxOf=(p,q,w)=>[Math.min(p[0],q[0])-w,Math.min(p[1],q[1])-w,Math.max(p[0],q[0])+w,Math.max(p[1],q[1])+w];
- for(const gw of new Set(groups.map(q=>q.gw))){const mine=groups.filter(q=>q.gw===gw).sort((a,b)=>pos.get(a.sw).cy-pos.get(b.sw).cy),tot=mine.reduce((n,q)=>n+q.L.length,0);let i=0;
-  for(const q of mine){q.y=pos.get(gw).cy+(i+(q.L.length-1)/2-(tot-1)/2)*ROW;i+=q.L.length}}
+ /* due gateway dalla stessa parte dello switch: un fascio si apre verso l'alto e l'altro verso il basso, cosi' stanno uno accanto all'altro */
+ for(const q of groups){const c=pos.get(q.sw),dir=o=>Math.sign(pos.get(o.gw).x+pos.get(o.gw).w/2-c.x-c.w/2),m=groups.filter(o=>o.sw===q.sw&&dir(o)===dir(q)).sort((a,b)=>pos.get(a.gw).cy-pos.get(b.gw).cy),i=m.indexOf(q);q.lean=m.length<2?0:!i?-1:i===m.length-1?1:0}
  for(const q of groups.sort((a,b)=>!!N.get(a.gw).standby-!!N.get(b.gw).standby||b.L.length-a.L.length)){
-  q.L.sort((a,b)=>portRank(N.get(q.sw),a.mp)-portRank(N.get(q.sw),b.mp));const k=q.L.length,mid=(k-1)/2,w=mid*RIB,a=outer(q.gw),b=outer(q.sw),yc=q.y;
-  const lab=Math.max(...q.L.map(t=>tw(t.text)*.86))+10,fan=lab+(mid+1)*RIB,F=fan+w+6,D=w+8,fh=mid*ROW+13;
+  q.L.sort((a,b)=>portRank(N.get(q.sw),a.mp)-portRank(N.get(q.sw),b.mp));const k=q.L.length,mid=(k-1)/2,a=outer(q.sw),b=outer(q.gw);
+  const rib=Math.max(4,Math.min(q.lean&&a.b-a.t<(k-1)*RIB*2+45?4:RIB,Math.min(a.b-a.t-14,b.r-b.x-30)/Math.max(1,k-1))),w=mid*rib,D=w+8,lab=Math.max(...q.L.map(t=>tw(t.text)*.86))+10,E=mid*(ROW-rib);
   /* i fasci gia' disegnati si possono solo incrociare ad angolo retto */
   const clash=(p,s)=>{const h=p[1]===s[1],z=boxOf(p,s,w+3);return runs.some(r=>r.o===h&&r.x0-r.w-4<z[2]&&r.x1+r.w+4>z[0]&&r.y0-r.w-4<z[3]&&r.y1+r.w+4>z[1])};
-  const busy=(x0,x1)=>runs.some(r=>r.x0-r.w-6<x1&&r.x1+r.w+6>x0&&r.y0-r.w-6<yc+fh&&r.y1+r.w+6>yc-fh);   /* dove i cavi si aprono non passa nessun altro fascio */
-  const starts=[[1,a.r],[-1,a.x]].map(([d,x])=>({d,x,ax:x+d*F})).filter(s=>free(Math.min(s.x+s.d*3,s.ax),yc-fh,Math.max(s.x+s.d*3,s.ax),yc+fh)&&!busy(Math.min(s.x,s.ax),Math.max(s.x,s.ax)));
-  let best=null;
+  const busy=z=>runs.some(r=>r.x0-r.w-6<z[2]&&r.x1+r.w+6>z[0]&&r.y0-r.w-2<z[3]&&r.y1+r.w+2>z[1]);   /* dove i cavi si aprono non passa nessun altro fascio */
+  const span=(o,m)=>[o.t+m+4,o.b-m-4],[lo,hi]=span(a,w),[gl,gh]=span(b,w),gy=pos.get(q.gw).cy,ys=new Set;if(lo>hi)continue;
+  for(let j=Math.ceil(lo/G);j*G<=hi;j++)ys.add(j*G);for(const y of[lo,(lo+hi)/2,hi,gy,gl,gh])if(y>=lo&&y<=hi)ys.add(y);
+  /* dove aprirsi: a destra o a sinistra dello switch, il piu' vicino possibile */
+  const R2=R.filter(r=>!(r[4]===q.sw&&r[0]===a.r-14&&r[2]===a.r+14)),starts=[],best0=q.lean<0?lo:q.lean>0?hi:Math.max(lo,Math.min(hi,gy));
+  for(const e of E?[0,-E,E]:[0]){const mv=i=>e+(i-mid)*(ROW-rib),rank=i=>Math.abs(mv(i))<.1?0:mv(i)>0?k-1-i:i,nr=Math.max(...q.L.map((t,i)=>rank(i)))+1,open=LEAD+nr*RIB,FW=open+lab+nr*RIB;
+   for(const d of[1,-1])for(const yt of ys){const sx=d>0?a.r:a.x,up=Math.min(-w,e-mid*ROW)-13,dn=Math.max(w,e+mid*ROW)+3;
+    for(let t=0;t<=240;t+=20){const f0=sx+d*t,fx=f0+d*FW,ax=fx+d*(w+6),z=[Math.min(f0+d*3,fx),yt+up,Math.max(f0+d*3,fx),yt+dn],lead=[Math.min(sx+d*3,ax),yt-w-3,Math.max(sx+d*3,ax),yt+w+3];
+     if(hits(R2,...lead)||clash([sx,yt],[ax,yt]))break;if(hits(R2,...z)||busy(z))continue;const over=!free(...lead)||!free(...z);
+     starts.push({d,x:fx,ax,y:yt,sx,f0,e,mv,rank,nr,open,FW,z,c:t*1.5+Math.abs(yt-best0)*(q.lean?2:.4)+(over?80:0)+(!e?(q.lean?60:0):q.lean?(e*q.lean>0?0:90):30)});break}}}
+  if(!starts.length)continue;
+  let best=null,top0=1e9;
   /* gateway e switch uno di fronte all'altro: al massimo un gradino */
-  for(const s of starts){const sx=s.d>0?b.x:b.r,room=(sx-s.ax)*s.d-D;if(best||room<0)continue;const ys=[];for(let y=b.t+w+6;y<=b.b-w-6;y+=2.5)ys.push(y);if(yc>=b.t+w+6&&yc<=b.b-w-6)ys.push(yc);ys.sort((u,v)=>Math.abs(u-yc)-Math.abs(v-yc));
-   for(const y of ys){if(best)break;for(let t=room;t>=0;t-=6){const x=s.ax+s.d*t,P=y===yc?[[s.x,yc],[sx,yc]]:[[s.x,yc],[x,yc],[x,y],[sx,y]];
-     if(P.every((p,i)=>{if(!i)return true;const o=P[i-1],z=boxOf(o,p,w+3),v=o[0]===p[0];if(!v){z[0]=Math.max(z[0],Math.min(s.x,sx)+3);z[2]=Math.min(z[2],Math.max(s.x,sx)-3)}return free(...z)&&!clash(o,p)})){best={s,P};break}
-     if(y===yc)break}}}
-  if(!best&&starts.length){
+  if(gl<=gh)for(const s of starts){const gx=s.d>0?b.x:b.r,room=(gx-s.ax)*s.d-D,y=Math.max(gl,Math.min(gh,s.y)),c=s.c+(y===s.y?0:70+Math.abs(y-s.y));if(room<0||c>=top0)continue;
+   for(let t=0;t<=room;t+=10){const x=s.ax+s.d*t,P=y===s.y?[[s.x,y],[gx,y]]:[[s.x,s.y],[x,s.y],[x,y],[gx,y]];
+     if(P.every((p,i)=>{if(!i)return true;const o=P[i-1],z=boxOf(o,p,w+3),v=o[0]===p[0];if(!v){z[0]=Math.max(z[0],Math.min(s.x,gx)+3);z[2]=Math.min(z[2],Math.max(s.x,gx)-3)}return free(...z)&&!clash(o,p)})){best={s,P};top0=c;break}
+     if(y===s.y)break}}
+  if(!best){
    /* altrimenti si cerca la strada sulla griglia, larga quanto il fascio */
    const no=new Uint8Array(size),paint=(z,v)=>{for(let j=Math.max(r0,Math.ceil(z[1]/G));j<=Math.min(r0+H-1,Math.floor(z[3]/G));j++)for(let i=Math.max(c0,Math.ceil(z[0]/G));i<=Math.min(c0+W-1,Math.floor(z[2]/G));i++)no[cell(i,j)]|=v};
    for(const r of R)paint([r[0]-w-4,r[1]-w-4,r[2]+w+4,r[3]+w+4],4);for(const r of runs){const m=r.w+w+5;paint([r.x0-m,r.y0-m,r.x1+m,r.y1+m],r.o?1:2)}
    const goal=new Map,put=(i,j,d,x,y,c)=>{if(i<c0||j<r0||i>=c0+W||j>=r0+H)return;const n=cell(i,j);if(no[n]&(d<2?5:6))return;const z=[Math.min(i*G,x),Math.min(j*G,y),Math.max(i*G,x),Math.max(j*G,y)];
      if(d<2){z[1]-=w+3;z[3]+=w+3;d?z[0]+=3:z[2]-=3}else{z[0]-=w+3;z[2]+=w+3;d===2?z[3]-=3:z[1]+=3}if(free(...z)&&(!goal.has(n)||goal.get(n).c>c))goal.set(n,{d,x,y,c})};
    /* d: verso di arrivo; 0 destra, 1 sinistra, 2 giu', 3 su */
-   for(let j=Math.ceil((b.t+w+6)/G);j*G<=b.b-w-6;j++){const c=Math.abs(j*G-(b.t+b.b)/2)*.3;put(Math.floor((b.x-D)/G),j,0,b.x,j*G,c);put(Math.ceil((b.r+D)/G),j,1,b.r,j*G,c)}
+   const row=(j,y)=>{const c=Math.abs(y-(b.t+b.b)/2)*.3;put(Math.floor((b.x-D)/G),j,0,b.x,y,c);put(Math.ceil((b.r+D)/G),j,1,b.r,y,c)};if(gl<=gh){let some=false;for(let j=Math.ceil(gl/G);j*G<=gh;j++){some=true;row(j,j*G)}if(!some)row(Math.round((gl+gh)/2/G),(gl+gh)/2)}
    for(let i=Math.ceil((b.x+w+8)/G);i*G<=b.r-w-8;i++){const c=Math.abs(i*G-(b.x+b.r)/2)*.15;if(!b.p.b)put(i,Math.floor((b.t-D)/G),2,i*G,b.t,c);if(!b.loop){const y=b.b+tagH(b.p);put(i,Math.ceil((y+D)/G),3,i*G,y,c)}}
-   const V=[[1,0],[-1,0],[0,1],[0,-1]],turn=Math.max(1,Math.ceil((2*w+6)/G)),cost=new Float32Array(size*4).fill(1e9),prev=new Int32Array(size*4).fill(-1),heap=[];
+   const V=[[1,0],[-1,0],[0,1],[0,-1]],turn=Math.max(1,Math.ceil((2*w+6)/G)),cost=new Float32Array(size*4).fill(1e9),prev=new Int32Array(size*4).fill(-1),org=new Int16Array(size*4),heap=[];
    const est=(i,j)=>{const x=i*G,y=j*G;return(x<b.x-D?b.x-D-x:x>b.r+D?x-b.r-D:0)+(y<b.T-D?b.T-D-y:y>b.B+D?y-b.B-D:0)};
    const push=(f,n)=>{let i=heap.length;heap.push([f,n]);while(i){const u=i-1>>1;if(heap[u][0]<=f)break;heap[i]=heap[u];i=u}heap[i]=[f,n]},
     pop=()=>{const t=heap[0],z=heap.pop(),L=heap.length;if(L){let i=0;for(;;){let u=2*i+1;if(u>=L)break;if(u+1<L&&heap[u+1][0]<heap[u][0])u++;if(heap[u][0]>=z[0])break;heap[i]=heap[u];i=u}heap[i]=z}return t};
-   const relax=(n,c,p)=>{if(c<cost[n]-.01){cost[n]=c;prev[n]=p;const q=n>>2;push(c+est(q%W+c0,(q/W|0)+r0),n)}},from=new Map;
-   for(const s of starts){const i=s.d>0?Math.ceil(s.ax/G):Math.floor(s.ax/G),j=Math.round(yc/G);if(i<c0||i>=c0+W||j<r0||j>=r0+H)continue;const c=cell(i,j);if(no[c]&5)continue;const n=c*4+(s.d>0?0:1);from.set(n,s);relax(n,0,-1)}
+   const relax=(n,c,p,o)=>{if(c<cost[n]-.01){const z=starts[o].z,x=((n>>2)%W+c0)*G,y=(((n>>2)/W|0)+r0)*G;if(x>z[0]-w-4&&x<z[2]+w+4&&y>z[1]-w-4&&y<z[3]+w+4)return;cost[n]=c;prev[n]=p;org[n]=o;const q=n>>2;push(c+est(q%W+c0,(q/W|0)+r0),n)}},from=new Map;
+   starts.forEach((s,o)=>{const i=s.d>0?Math.ceil(s.ax/G):Math.floor(s.ax/G),j=Math.round(s.y/G);if(i<c0||i>=c0+W||j<r0||j>=r0+H)return;const c=cell(i,j);if(no[c]&5)return;const n=c*4+(s.d>0?0:1);if(!from.has(n)||from.get(n).c>s.c){from.set(n,s);relax(n,s.c,-1,o)}})
    let top=1e9,end=-1;
    while(heap.length){const[f,n]=pop(),d=n&3,c=n>>2,co=cost[n];if(f>=top)break;if(f>co+est(c%W+c0,(c/W|0)+r0)+.05)continue;
     const z=goal.get(c);if(z&&(z.d^1)!==d){const t=co+z.c+(z.d===d?0:60);if(t<top){top=t;end=n}}
     for(let v=0;v<4;v++){if(v===(d^1))continue;let i=c%W+c0,j=(c/W|0)+r0,ok=true,t=v===d?0:60;const m=v===d?1:turn,bad=v<2?5:6;if(v!==d&&no[c])continue;
      for(let u=0;u<m&&ok;u++){i+=V[v][0];j+=V[v][1];if(i<c0||j<r0||i>=c0+W||j>=r0+H||no[cell(i,j)]&bad)ok=false;else t+=G+(no[cell(i,j)]?10:0)}
-     if(ok)relax(cell(i,j)*4+v,co+t,n)}}
+     if(ok)relax(cell(i,j)*4+v,co+t,n,org[n])}}
    if(end>=0){const z=goal.get(end>>2),P=[[z.x,z.y]];let n=end;for(;;){const c=n>>2;P.unshift([(c%W+c0)*G,((c/W|0)+r0)*G]);if(prev[n]<0)break;n=prev[n]}
     const s=from.get(n);P.unshift([s.x,P[0][1]]);
     let Q=P.filter((p,i)=>!i||p[0]!==P[i-1][0]||p[1]!==P[i-1][1]);Q=Q.filter((p,i)=>!i||i===Q.length-1||!(Q[i-1][0]===p[0]&&p[0]===Q[i+1][0]||Q[i-1][1]===p[1]&&p[1]===Q[i+1][1]));
-    Q[0][1]=Q[1][1]=yc;best={s,P:Q}}}
+    const z9=goal.get(end>>2),n9=Q.length;if(z9.d<2&&n9>2)Q[n9-1][1]=Q[n9-2][1]=z9.y;if(n9>2||Q[1][1]===s.y||z9.d>1||s.y>=gl&&s.y<=gh){Q[0][1]=Q[1][1]=s.y;best={s,P:Q}}}}
   if(!best)continue;                                    /* nessun posto per il fascio: si torna ai cavi singoli */
   const{s,P}=best,dir=P.slice(1).map((p,i)=>[Math.sign(p[0]-P[i][0]),Math.sign(p[1]-P[i][1])]);
-  q.L.forEach((t,i)=>{const o=(i-mid)*RIB*s.d,off=P.map((p,j)=>{let[x,y]=p;for(const v of new Set([dir[j-1],dir[j]]))if(v){x-=v[1]*o;y+=v[0]*o}return[x,y]});
-   const y=yc+(i-mid)*ROW,x=s.x+s.d*(lab+(Math.abs(i-mid)+.5)*RIB),line=[[s.x,y]];if(Math.abs(y-off[0][1])>.1)line.push([x,y],[x,off[0][1]]);line.push(...off.slice(1));
-   const e=t.e,pts=t.ga?line:line.slice().reverse(),wd=tw(t.text)*.86;done.push({kind:e.kind,key:e.key,a:e.a,b:e.b,l:e.l,side:e.kind==="side",soft:false,G,cells:[],s:{x:pts[0][0],y:pts[0][1]},t:{x:pts[pts.length-1][0],y:pts[pts.length-1][1]},pts,
-    tag:{text:t.text,x:s.d>0?s.x+5:s.x-5-wd,y:y-4,w:wd,sw:q.sw,mp:t.mp}})});
-  R.push([Math.min(s.x,s.x+s.d*fan),yc-fh,Math.max(s.x,s.x+s.d*fan),yc+fh,q.gw]);
+  q.L.forEach((t,i)=>{const o=(i-mid)*rib*s.d,off=P.map((p,j)=>{let[x,y]=p;for(const v of new Set([dir[j-1],dir[j]]))if(v){x-=v[1]*o;y+=v[0]*o}return[x,y]});
+   const y0=s.y+(i-mid)*rib,y=y0+s.mv(i),step=(s.rank(i)+.5)*RIB,line=[[s.sx,y0]];if(Math.abs(y-y0)>.1){const x1=s.f0+s.d*(LEAD+step),x2=s.x-s.d*step;line.push([x1,y0],[x1,y],[x2,y],[x2,y0])}line.push(...off.slice(1));
+   const e=t.e,pts=t.ga?line.slice().reverse():line,wd=tw(t.text)*.86,lx=s.f0+s.d*(s.open+3);done.push({kind:e.kind,key:e.key,a:e.a,b:e.b,l:e.l,side:e.kind==="side",soft:false,G,cells:[],s:{x:pts[0][0],y:pts[0][1]},t:{x:pts[pts.length-1][0],y:pts[pts.length-1][1]},pts,
+    tag:{text:t.text,x:s.d>0?lx:lx-wd,y:y-4,w:wd,sw:q.sw,mp:t.mp}})});
+  R.push([...s.z,q.gw]);runs.push({o:true,x0:Math.min(s.sx,s.x),x1:Math.max(s.sx,s.x),y0:s.y,y1:s.y,w});
   P.slice(1).forEach((p,i)=>{const o=P[i];runs.push({o:o[1]===p[1],x0:Math.min(o[0],p[0]),x1:Math.max(o[0],p[0]),y0:Math.min(o[1],p[1]),y1:Math.max(o[1],p[1]),w})})}
  return{done,runs}}
 function findRoutes(){sortCables();
@@ -3381,12 +3391,14 @@ function layout(){
  layout.vis=vis;layout.host=hostOnly;layout.open=isOpen;layout.full=()=>[...kids].every(([id,ks])=>isOpen(id)||!ks.some(hostOnly));$("#tHost").setAttribute("aria-pressed",layout.full());let y=0;
  /* il gateway collegato alla radice, e sotto quello in stand-by, stanno alla sua sinistra; gli altri switch a destra */
  const left=id=>roots.includes(id)?(kids.get(id)||[]).filter(k=>isGate(N.get(k))&&!kids.get(k)?.length).sort((a,b)=>!!N.get(a).standby-!!N.get(b).standby):[];
- const place=(id,x)=>{const s=size(N.get(id)),lk=left(id),ks=vis(id).filter(k=>!lk.includes(k)),top=y+(s.up||0),tall=lk.reduce((t,k)=>t+size(N.get(k)).h+30,-30),H=Math.max(s.h,tall);let cy;
+ const place=(id,x)=>{const s=size(N.get(id)),lk=left(id),ks=vis(id).filter(k=>!lk.includes(k)),top=y+(s.up||0),stack=lk.reduce((t,k)=>t+size(N.get(k)).h+30,-30),crowd=lk.map((k,i)=>{const n=gateLinks(N.get(k)),h=size(N.get(k)).h;return(n-1)*RIB+8<=h?0:(lk.length>1?s.h/2+12:(n-1)*RIB/2+18)*(i?1:-1)}),
+   tall=Math.max(stack,...lk.map((k,i)=>crowd[i]&&2*(Math.abs(crowd[i])+size(N.get(k)).h))),H=Math.max(s.h,tall);let cy;
   if(!ks.length){y=top;cy=y+H/2;y+=H+(s.dn||0)+(s.h>30?26:2)}
   else{ks.forEach(k=>place(k,x+s.w+GAP));const hk=ks.filter(k=>!isBox(N.get(k))),mid=hk.length?hk:ks,a=pos.get(mid[0]),b=pos.get(mid[mid.length-1]);cy=(a.cy+b.cy)/2;
    if(cy-H/2<top){const d=top-(cy-H/2);ks.forEach(k=>shift(k,0,d));y+=d;cy+=d}
    y=Math.max(y,cy+H/2+(s.dn||0)+10)+(s.h>30?18:4)}
-  pos.set(id,{x,cy,...s});let gy=cy-tall/2;const gw=Math.max(...lk.map(k=>size(N.get(k)).w));for(const k of lk){const z=size(N.get(k));pos.set(k,{x:x-GAP-gw,cy:gy+z.h/2,...z});gy+=z.h+30}};
+  pos.set(id,{x,cy,...s});let gy=cy-stack/2;const gw=Math.max(...lk.map(k=>size(N.get(k)).w)),gap=Math.max(GAP,...lk.map(k=>gateLinks(N.get(k))*(lk.length>1?12.5:7.5)+130));/* con tanti cavi il gateway sta piu' in alto o piu' in basso dello switch, e il fascio gli arriva da sotto o da sopra */
+  lk.forEach((k,i)=>{const z=size(N.get(k)),c=crowd[i];pos.set(k,{x:x-gap-gw,cy:c?cy+c+Math.sign(c)*z.h/2:gy+z.h/2,...z});gy+=z.h+30})};
  roots.forEach(r=>{place(r,0);y+=24});
  for(const r of roots)walk(r,0,0,0,0);
  /* spostamenti: [x, y] di uno switch con i suoi dispositivi; terzo e quarto numero (o i soli due, nelle mappe vecchie) valgono per tutto il ramo */
@@ -3395,9 +3407,10 @@ function layout(){
 }
 const shiftOf=id=>{const o=S.offsets[id]||[0,0,0,0];return o.length===4?o:[0,0,o[0],o[1]]};
 /* Chi ha sistemato gli switch a mano li ritrova dove li ha messi anche se se ne aggiunge o toglie uno, o se cambia la radice: gli
-   spostamenti valgono rispetto alla disposizione automatica, quindi quando questa cambia si ricalcolano. held: dove stanno ora */
+   spostamenti valgono rispetto alla disposizione automatica, quindi quando questa cambia si ricalcolano (il primo numero di shape
+   aumenta quando cambia il modo di disporli). held: dove stanno ora */
 let held=null,heldSent="";
-const shape=()=>JSON.stringify([S.root,[...N.values()].filter(isBox).map(n=>{const p=parent.get(n.id);return[n.id,p?.id||"",p?.pp??""]}).sort((a,b)=>a[0]<b[0]?-1:1)]);
+const shape=()=>JSON.stringify([2,S.root,[...N.values()].filter(isBox).map(n=>{const p=parent.get(n.id);return[n.id,p?.id||"",p?.pp??""]}).sort((a,b)=>a[0]<b[0]?-1:1)]);
 function keep(){
  if(!Object.keys(S.offsets).length){held=null;heldSent="";S.anchor={};return}
  const sig=shape(),old=held?.cid===S.cid?held:S.anchor?.at?S.anchor:null,map={};
@@ -3419,7 +3432,9 @@ function traf(l,from){const e=[[l.a,l.ap],[l.b,l.bp]];if(from===l.b)e.reverse();
 function wireStyle(l,down,from){const o={c:down?"var(--down)":"var(--wire)",w:1.4};if(showTraffic&&l.via){const t=traf(l,from);if(t){const m=Math.max(t.t[0],t.t[1]),u=t.p?.speed?m/t.p.speed:0;o.w=m<1e6?1.4:m<1e7?2.2:m<1e8?3.4:5;if(!down)o.c=u>.8?"var(--down)":u>.5?"var(--warn)":m>=1e6?"var(--accent)":"var(--wire)";o.t=t}}return o}
 function draw(){
  const g=$("#view"),act=document.activeElement?.closest?.("[data-id]"),focus=act?.matches(":focus-visible")?act.dataset.id:null;g.replaceChildren();const W=sv("g"),L=sv("g"),X=sv("g"),T=sv("g",{"pointer-events":"none"});const Y=sv("g"),YL=sv("g",{"pointer-events":"none"});const C=sv("g");g.append(Y,C,W,X,L,T,YL);const ways=findRoutes(),lab=labeller(obstacles(),ways);lab.put.push(...drawStp(Y,YL).map(q=>[q.x,q.y-10,q.x+q.w,q.y+2]));
- const hs=new Set(hits);
+ /* ricerca: chi e' trovato ha un alone giallo, tutto il resto si schiarisce; se e' nascosto, lo indica il suo switch */
+ const hs=new Set(hits),holds=new Map;for(const h of hits)if(!pos.has(h)){let k=h;while(k&&!pos.has(k))k=parent.get(k)?.id;if(k)holds.set(k,(holds.get(k)||0)+1)}
+ const faint=hs.size?.4:1;if(hs.size)for(const e of[Y,C,W,X,T,YL])e.setAttribute("opacity",faint);
  for(const[id,p]of pos){const pr=parent.get(id);if(pr&&pos.has(pr.id)&&!cable(id)){const q=pos.get(pr.id),x1=q.x+q.w,x2=p.x,rx=x1+RAIL,s=wireStyle(pr.l,st(id)==="down",pr.id);
    W.append(sv("path",{d:`M${x1} ${q.cy}H${rx}V${p.cy}H${x2}`,fill:"none",stroke:s.c,"stroke-width":s.w,"stroke-dasharray":pr.l.approx?"3 4":null}));
    if(blockedLink(pr.l)&&isBox(N.get(id)))W.append(sv("text",{x:rx+7,y:p.cy+13,"font-size":10.5,fill:"var(--warn)"},"bloccato da STP"));
@@ -3428,15 +3443,15 @@ function draw(){
    if(a)W.append(sv("text",{x:rx+7,y:p.cy-4,"font-size":11,fill:"var(--soft)",...halo,...hot(pr.id,pr.pp)},cut(a,12)));
    if(b)W.append(sv("text",{x:x2-7,y:p.cy-4,"font-size":11,fill:"var(--soft)","text-anchor":"end",...halo,...hot(id,pr.cp)},cut(b,12)));
    if(s.t&&Math.max(s.t.t[0],s.t.t[1])>=1000)W.append(sv("text",{x:rx+7,y:p.cy+13,"font-size":10.5,fill:"var(--ink)"},"↓"+rate(s.t.t[0])+" ↑"+rate(s.t.t[1])))}
-  L.append(nodeG(id,p,hs.has(id)))}
+  const e=nodeG(id,p,hs.has(id),holds.get(id)||0);if(hs.size&&!hs.has(id)&&!holds.has(id)&&id!==sel)e.setAttribute("opacity",faint);L.append(e)}
  /* un cavo per ogni switch gestito, con la porta scritta vicino a ciascun capo */
  const halo={stroke:"var(--bg)","stroke-width":4,"paint-order":"stroke","stroke-linejoin":"round","font-size":11},write=(P,t,at,far)=>{const q=t&&lab.place(P,t,far);if(q)W.append(sv("text",{x:q[0],y:q[1],...halo,...at},t))};
  /* gialli e blu: la porta vicino a ciascun capo, dovunque sia attaccato */
  const ends=(w,A,ai,B,bi,at,k)=>{for(const[P,t,id,i]of[[w.pts,A,w.a,ai],[[...w.pts].reverse(),B,w.b,bi]]){const q=t&&lab.place(P,t,.6);if(q)YL.append(sv("text",{x:q[0],y:q[1],...halo,"font-weight":600,...at,...hot(id,i),[k]:1},t))}};
- /* gateway: la porta dello switch e' scritta sul cavo, accanto al gateway */
+ /* gateway: la porta dello switch e' scritta sul cavo, accanto allo switch */
  for(const w of ways)if(w.tag){const g=w.tag;lab.put.push([g.x-1,g.y-9,g.x+g.w+1,g.y+2]);YL.append(sv("text",{x:g.x,y:g.y,...halo,fill:"var(--soft)",...hot(g.sw,g.mp),"data-gate-label":1},g.text))}
- /* se il fascio non ci sta, cavi singoli: anche qui il nome sta dalla parte del gateway */
- for(const w of ways)if(!w.tag&&w.kind!=="stp"&&isGate(N.get(w.a))!==isGate(N.get(w.b))){const ga=isGate(N.get(w.a)),sw=ga?w.b:w.a,mp=w.l.a===sw?w.l.ap:w.l.bp,t=pname(N.get(sw),mp),q=t&&lab.place(ga?w.pts:[...w.pts].reverse(),t+(w.l.guess?"?":""),.8);w.said=true;
+ /* se il fascio non ci sta, cavi singoli: anche qui il nome sta dalla parte dello switch */
+ for(const w of ways)if(!w.tag&&w.kind!=="stp"&&isGate(N.get(w.a))!==isGate(N.get(w.b))){const ga=isGate(N.get(w.a)),sw=ga?w.b:w.a,mp=w.l.a===sw?w.l.ap:w.l.bp,t=pname(N.get(sw),mp),q=t&&lab.place(ga?[...w.pts].reverse():w.pts,t+(w.l.guess?"?":""),.8);w.said=true;
   if(q)YL.append(sv("text",{x:q[0],y:q[1],...halo,fill:"var(--soft)",...hot(sw,mp),"data-gate-label":1},t+(w.l.guess?"?":"")))}
  for(const w of ways){const l=w.l;if(w.tag||w.said)continue;if(w.kind==="stp")ends(w,l.port,l.i,l.far,l.e,{fill:"var(--stp)"},"data-stp-label");
   else if(w.side)ends(w,pname(N.get(l.a),l.ap)+(l.guess?"?":""),l.ap,pname(N.get(l.b),l.bp),l.bp,{fill:l.gw?"var(--soft)":l.second?"var(--accent)":"var(--warn)",...(l.gw?{"font-weight":400}:{})},"data-side-label")}
@@ -3456,9 +3471,11 @@ function draw(){
  if(focus)$$("#view [data-id]").find(e=>e.dataset.id===focus)?.focus({preventScroll:true});
  if(!dragging)drawDevs();else placeDevs();
 }
-function nodeG(id,p,hit){
+function nodeG(id,p,hit,inside=0){
  const n=N.get(id),g=sv("g",{transform:`translate(${p.x} ${p.cy-p.h/2})`,"data-id":id,tabindex:0,role:"button","aria-label":title(n)+", "+KIND[n.type],style:"cursor:pointer"});
- const on=id===sel;
+ const on=id===sel,big=isBox(n);
+ /* alone della ricerca: spessore fisso sullo schermo, cosi' si vede anche con la mappa rimpicciolita */
+ if(hit||inside)for(const[w,c]of big?[[11,"#1c1600"],[8,"var(--hit)"]]:[[5,"#1c1600"],[2.5,"var(--hit)"]])g.append(sv("rect",{x:big?-3:-5,y:big?-3:1,width:p.w+(big?6:12),height:big?p.h+6:22,rx:6,fill:"none",stroke:c,"stroke-width":w,"vector-effect":"non-scaling-stroke","data-halo":hit?"hit":"inside","pointer-events":"none"}));
  if(isBox(n)){
   g.append(sv("rect",{width:p.w,height:p.h,rx:4,fill:n.standby?"var(--spare)":isGate(n)?"var(--gate)":"var(--case)",stroke:on?"var(--accent)":hit?"var(--hit)":isGate(n)?"var(--gate)":"var(--case)","stroke-width":on||hit?3:n.standby?1.5:1,"stroke-dasharray":n.standby&&!on&&!hit?"5 3":null}));
   g.append(sv("circle",{cx:p.w-12,cy:14,r:4.5,fill:col(id)}));
@@ -3471,9 +3488,9 @@ function nodeG(id,p,hit){
  }else{
   g.append(sv("rect",{x:-2,y:1,width:p.w+6,height:22,rx:4,fill:hit?"var(--hit)":on?"var(--surface)":"var(--bg)",stroke:on?"var(--accent)":"none","stroke-width":2}));
   g.setAttribute("transform",`translate(${p.x} ${p.cy-12})`);g.append(sv("path",{d:ICON[n.type]||ICON.host,transform:"translate(3 4)",fill:"none",stroke:col(id),"stroke-width":1.7,"stroke-linecap":"round","stroke-linejoin":"round"}));
-  const t=sv("text",{x:25,y:16.5,"font-size":13,fill:st(id)==="down"?"var(--down)":"var(--ink)","font-weight":n.type==="host"?400:600},cut(title(n),34));
-  if(n.ip&&n.ip!==title(n))t.append(sv("tspan",{dx:8,fill:hit?"var(--ink)":"var(--soft)","font-weight":400},n.ip));
-  if(guessText(n))t.append(sv("tspan",{dx:8,fill:hit?"var(--ink)":"var(--accent)","font-weight":400},guessText(n)));g.append(t)}
+  const t=sv("text",{x:25,y:16.5,"font-size":13,fill:hit?"#1c1600":st(id)==="down"?"var(--down)":"var(--ink)","font-weight":n.type==="host"&&!hit?400:600},cut(title(n),34));
+  if(n.ip&&n.ip!==title(n))t.append(sv("tspan",{dx:8,fill:hit?"#1c1600":"var(--soft)","font-weight":400},n.ip));
+  if(guessText(n))t.append(sv("tspan",{dx:8,fill:hit?"#1c1600":"var(--accent)","font-weight":400},guessText(n)));g.append(t)}
  if(p.tags?.length){g.append(sv("rect",{y:p.h+2,width:p.w,height:tagH(p)-2,rx:4,fill:"var(--surface)",stroke:p.tags.every(t=>t.l.second)?"var(--accent)":"var(--warn)","stroke-width":1}));
   p.tags.forEach((t,i)=>{const e=sv("text",{x:11,y:p.h+17+i*17,"font-size":12,fill:"var(--ink)","data-tag":1});e.append(sv("tspan",{"font-weight":700},t.port),sv("tspan",{},t.to));if(t.st)e.append(sv("tspan",{fill:t.st.startsWith("attiva")?"var(--down)":t.st.startsWith("secondo")?"var(--accent)":"var(--warn)","font-weight":600}," · "+t.st));g.append(e)})}
  if(p.b){const e=sv("g",{"data-balloon":1}),t0=-p.b.h;e.append(sv("path",{d:`M4 ${t0}H${p.b.w-4}a4 4 0 0 1 4 4V-12a4 4 0 0 1 -4 4H26L20 -2L14 -8H4a4 4 0 0 1 -4 -4V${t0+4}a4 4 0 0 1 4 -4Z`,fill:"var(--block)"}),
@@ -3481,7 +3498,7 @@ function nodeG(id,p,hit){
   p.b.rows.forEach((q,i)=>{const t=sv("text",{x:11,y:t0+14+(i+1)*16,"font-size":12,fill:"#231a08"});t.append(sv("tspan",{"font-weight":700},q.port),sv("tspan",{},q.to));e.append(t)});g.append(e)}
  const c=(kids.get(id)||[]).length,sh=layout.vis(id).length,mute=silent(id).length,more=sh<c||mute&&!(kids.get(id)||[]).some(layout.host);
  if(more||(kids.get(id)||[]).some(layout.host)){const b=sv("g",{"data-fold":id,transform:`translate(${p.w+(isBox(n)?0:8)} ${isBox(n)?p.h/2:12})`});
-  const here=devs===id,label=more&&!here?"+"+(c-sh+mute):"−",w=Math.max(16,label.length*7+8);b.append(sv("rect",{x:-w/2,y:-8,width:w,height:16,rx:8,fill:"var(--surface)",stroke:"var(--wire)"}),sv("text",{y:4,"font-size":11,"text-anchor":"middle",fill:"var(--ink)"},label));
+  const here=devs===id,label=more&&!here?inside?inside+(inside===1?" trovato":" trovati"):"+"+(c-sh+mute):"−",w=Math.max(16,label.length*7+8);b.append(sv("rect",{x:-w/2,y:-8,width:w,height:16,rx:8,fill:inside?"var(--hit)":"var(--surface)",stroke:inside?"#1c1600":"var(--wire)"}),sv("text",{y:4,"font-size":11,"text-anchor":"middle",...(inside?{"font-weight":700}:{}),fill:inside?"#1c1600":"var(--ink)"},label));
   b.append(sv("title",{},more&&!here?(sh<c?"Mostra i dispositivi di ":"Mostra le porte accese senza dispositivi noti di ")+title(n):"Nascondi i dispositivi di "+title(n)));g.append(b)}
  return g}
 function move(){$("#view").setAttribute("transform",`translate(${view.x} ${view.y}) scale(${view.k})`);placeDevs()}
@@ -3543,7 +3560,7 @@ function drawDevs(){const d=$("#devs");if(!devs)return;const n=N.get(devs);const
    const b=el("button",{type:"button",className:"dv mute",title:"Porta "+p.name+": accesa, ma lo switch non ci vede nessun MAC. Chi è collegato non trasmette: apparato spento, in sospensione o fermo.",on:{click:e=>openPop(n.id+"|"+p.i,e.clientX,e.clientY)}},el("span",{className:"dp",textContent:short(p.name)}),i,el("span",{className:"dn",textContent:"Nessun dispositivo noto"}),el("span",{className:"ds",textContent:p.alias||"accesa"}));b.dataset.mute=p.i;return b}
   const i=sv("svg",{width:18,height:16,viewBox:"0 0 18 16"}),side=[m.ip&&m.ip!==title(m)?m.ip:"",m.type==="hub"?guessText(m):!m.name&&!m.label?m.vendor:""].filter(Boolean).join(" · ");i.append(sv("path",{d:ICON[m.type]||ICON.host,fill:"none",stroke:col(m.id),"stroke-width":1.7,"stroke-linecap":"round","stroke-linejoin":"round"}));
   const b=el("button",{type:"button",className:"dv",title:[title(m),m.ip,m.macs[0],m.vendor].filter((v,j,a)=>v&&a.indexOf(v)===j).join("\n"),on:{click:()=>pick(m.id)}},el("span",{className:"dp",textContent:port}),i,el("span",{className:"dn",textContent:title(m)}),el("span",{className:"ds",textContent:side}));
-  if(lev)i.style.marginLeft=lev*18+"px";if(m.id===sel)b.setAttribute("aria-current","true");b.dataset.dev=m.id;return b}));
+  if(lev)i.style.marginLeft=lev*18+"px";if(m.id===sel)b.setAttribute("aria-current","true");if(hits.includes(m.id))b.classList.add("hit");b.dataset.dev=m.id;return b}));
  if(!rows.length)list.append(el("p",{className:"sub",style:"margin:8px 12px",textContent:"Nessun dispositivo trovato."}));
  d.hidden=false;list.scrollTop=y;placeDevs()}
 function fold(id){if(devs===id)return closeDevs();if(!(kids.get(id)||[]).some(layout.host)||!layout.open(id)&&(isBox(N.get(id))||!showHosts))return openDevs(id);closeDevs();const a=pos.get(id),x=a.x,y=a.cy;turn(id);layout();const b=pos.get(id);view.x+=(x-b.x)*view.k;view.y+=(y-b.cy)*view.k;draw();keep()} /* lo switch cliccato resta fermo sullo schermo */
